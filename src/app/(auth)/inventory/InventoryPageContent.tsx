@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import Button from "@/app/_components/Button";
+import FilterDefaultSettingsModal from "@/app/_components/FilterDefaultSettingsModal";
 import { Dropdown, DropdownOption } from "@/app/_components/Dropdown";
 import Loading from "@/app/_components/Loading";
 import NotFoundView from "@/app/_components/NotFoundView";
@@ -17,6 +18,7 @@ import KoreanDatePicker, {
   KoreanDateRangePicker,
 } from "@/app/_components/KoreanDatePicker";
 import SupplierDefaultTaxInvoiceDialog from "./_components/SupplierDefaultTaxInvoiceDialog";
+import { SearchGroupSettingsButton } from "@/app/_components/SearchGroupSettingsButton";
 import {
   showConfirmDialog,
   showPromptDialog,
@@ -25,6 +27,7 @@ import { useUser } from "@/app/_contexts/UserContext";
 import { useModal } from "@/app/_contexts/ModalContext";
 import DefectiveHoldProcessModal from "./_components/DefectiveHoldProcessModal";
 import { formatPhoneNumber } from "@/app/_utils/utils";
+import { getInventoryStockFilterSettings, inventoryStockFilterSettingKey, saveInventoryStockFilterSettings, type InventoryStockFilterSettings } from "@/app/_domains/_inventory/_services/inventoryStockFilterSettingService";
 import {
   getInventoryMovements,
   getInventoryMovementCount,
@@ -1220,7 +1223,7 @@ function InventoryCostOverview({ items }: { items: InventoryItem[] }) {
     const leftStock = inventoryByItem.get(left.itemName)?.quantity ?? 0;
     const rightStock = inventoryByItem.get(right.itemName)?.quantity ?? 0;
     const values: Record<SortKey, [string | number, string | number]> = {
-      code: [inventoryByItem.get(left.itemName)?.item_code ?? "", inventoryByItem.get(right.itemName)?.item_code ?? ""], name: [left.itemName, right.itemName], stock: [leftStock, rightStock], remaining: [left.remainingQuantity, right.remainingQuantity], cost: [left.unitCost ?? -1, right.unitCost ?? -1], total: [(left.unitCost ?? 0) * left.remainingQuantity, (right.unitCost ?? 0) * right.remainingQuantity], date: [left.eventAt, right.eventAt],
+      code: [left.itemCode, right.itemCode], name: [left.itemName, right.itemName], stock: [leftStock, rightStock], remaining: [left.remainingQuantity, right.remainingQuantity], cost: [left.unitCost ?? -1, right.unitCost ?? -1], total: [(left.unitCost ?? 0) * left.remainingQuantity, (right.unitCost ?? 0) * right.remainingQuantity], date: [left.eventAt, right.eventAt],
     };
     for (const sort of sorts) {
       const [a, b] = values[sort.key];
@@ -1257,7 +1260,7 @@ function InventoryCostOverview({ items }: { items: InventoryItem[] }) {
       </section>
       <p className="mb-3 flex items-center justify-start gap-3 text-xs text-gray-600 sm:text-sm"><span className="font-semibold text-brand-600">{sortedRows.length}</span>개 원가층</p>
       <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-        {layersQuery.isPending ? <Loading size="sm" text="재고 원가를 불러오는 중..." /> : layersQuery.isError ? <p className="px-4 py-10 text-center text-sm text-rose-700">재고 원가를 불러오지 못했습니다.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[1140px] table-fixed text-sm"><colgroup><col className="w-[10%]" /><col className="w-[16%]" /><col className="w-[9%]" /><col className="w-[11%]" /><col className="w-[8%]" /><col className="w-[10%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col className="w-[7%]" /><col className="w-[7%]" /></colgroup><thead className="bg-gray-50/70 text-left text-xs text-gray-600"><tr><th className="border-r border-gray-200 px-4 py-3">{sortLabel("품목 코드", "code")}</th><th className="border-r border-gray-200 px-4 py-3">{sortLabel("품목명", "name")}</th><th className="border-r border-gray-200 px-4 py-3 text-right">{sortLabel("현재 재고", "stock")}</th><th className="border-r border-gray-200 px-4 py-3 text-right">품목 원가층 합계</th><th className="border-r border-gray-200 px-4 py-3 text-right">재고 차이</th><th className="border-r border-gray-200 px-4 py-3 text-right">{sortLabel("개별 원가층", "remaining")}</th><th className="border-r border-gray-200 px-4 py-3 text-right">{sortLabel("개별 원가", "cost")}</th><th className="border-r border-gray-200 px-4 py-3 text-right">{sortLabel("원가 합계", "total")}</th><th className="border-r border-gray-200 px-4 py-3">원가 상태</th><th className="px-4 py-3">{sortLabel("발생일", "date")}</th></tr></thead><tbody className="divide-y divide-gray-100">{sortedRows.map((layer) => { const item = inventoryByItem.get(layer.itemName); const stock = item?.quantity ?? 0; const layerTotal = layerQuantityByItem.get(layer.itemName) ?? 0; const difference = stock - layerTotal; return <tr key={layer.id}><td className="truncate border-r border-gray-100 px-4 py-3 text-gray-600">{item?.item_code || "-"}</td><td className="truncate border-r border-gray-100 px-4 py-3 font-semibold text-gray-900" title={layer.itemName}>{layer.itemName}</td><td className="border-r border-gray-100 px-4 py-3 text-right">{stock.toLocaleString("ko-KR")}</td><td className="border-r border-gray-100 px-4 py-3 text-right">{layerTotal.toLocaleString("ko-KR")}</td><td className={`border-r border-gray-100 px-4 py-3 text-right font-semibold ${difference === 0 ? "text-gray-700" : "text-rose-700"}`}>{difference === 0 ? "-" : difference.toLocaleString("ko-KR")}</td><td className="border-r border-gray-100 px-4 py-3 text-right">{layer.remainingQuantity.toLocaleString("ko-KR")}개</td><td className="border-r border-gray-100 px-4 py-3 text-right">{layer.unitCost == null ? "미입력" : `${layer.unitCost.toLocaleString("ko-KR")}원`}</td><td className="border-r border-gray-100 px-4 py-3 text-right font-semibold">{layer.unitCost == null ? "-" : `${(layer.unitCost * layer.remainingQuantity).toLocaleString("ko-KR")}원`}</td><td className="border-r border-gray-100 px-4 py-3">{layer.costStatus === "pending" ? <span className="text-amber-700">미확정</span> : "확정"}</td><td className="px-4 py-3">{layer.eventAt ? layer.eventAt.slice(0, 10) : "-"}</td></tr>})}{!sortedRows.length && <tr><td colSpan={10} className="px-4 py-10 text-center text-sm text-gray-400">남아 있는 원가층이 없습니다.</td></tr>}</tbody></table></div>}
+        {layersQuery.isPending ? <Loading size="sm" text="재고 원가를 불러오는 중..." /> : layersQuery.isError ? <p className="px-4 py-10 text-center text-sm text-rose-700">재고 원가를 불러오지 못했습니다.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[1140px] table-fixed text-sm"><colgroup><col className="w-[10%]" /><col className="w-[16%]" /><col className="w-[9%]" /><col className="w-[11%]" /><col className="w-[8%]" /><col className="w-[10%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col className="w-[7%]" /><col className="w-[7%]" /></colgroup><thead className="bg-gray-50/70 text-left text-xs text-gray-600"><tr><th className="border-r border-gray-200 px-4 py-3">{sortLabel("품목 코드", "code")}</th><th className="border-r border-gray-200 px-4 py-3">{sortLabel("품목명", "name")}</th><th className="border-r border-gray-200 px-4 py-3 text-right">{sortLabel("현재 재고", "stock")}</th><th className="border-r border-gray-200 px-4 py-3 text-right">품목 원가층 합계</th><th className="border-r border-gray-200 px-4 py-3 text-right">재고 차이</th><th className="border-r border-gray-200 px-4 py-3 text-right">{sortLabel("개별 원가층", "remaining")}</th><th className="border-r border-gray-200 px-4 py-3 text-right">{sortLabel("개별 원가", "cost")}</th><th className="border-r border-gray-200 px-4 py-3 text-right">{sortLabel("원가 합계", "total")}</th><th className="border-r border-gray-200 px-4 py-3">원가 상태</th><th className="px-4 py-3">{sortLabel("발생일", "date")}</th></tr></thead><tbody className="divide-y divide-gray-100">{sortedRows.map((layer) => { const item = inventoryByItem.get(layer.itemName); const stock = item?.quantity ?? 0; const layerTotal = layerQuantityByItem.get(layer.itemName) ?? 0; const difference = stock - layerTotal; return <tr key={layer.id}><td className="truncate border-r border-gray-100 px-4 py-3 text-gray-600">{layer.itemCode || "-"}</td><td className="truncate border-r border-gray-100 px-4 py-3 font-semibold text-gray-900" title={layer.itemName}>{layer.itemName}</td><td className="border-r border-gray-100 px-4 py-3 text-right">{stock.toLocaleString("ko-KR")}</td><td className="border-r border-gray-100 px-4 py-3 text-right">{layerTotal.toLocaleString("ko-KR")}</td><td className={`border-r border-gray-100 px-4 py-3 text-right font-semibold ${difference === 0 ? "text-gray-700" : "text-rose-700"}`}>{difference === 0 ? "-" : difference.toLocaleString("ko-KR")}</td><td className="border-r border-gray-100 px-4 py-3 text-right">{layer.remainingQuantity.toLocaleString("ko-KR")}개</td><td className="border-r border-gray-100 px-4 py-3 text-right">{layer.unitCost == null ? "미입력" : `${layer.unitCost.toLocaleString("ko-KR")}원`}</td><td className="border-r border-gray-100 px-4 py-3 text-right font-semibold">{layer.unitCost == null ? "-" : `${(layer.unitCost * layer.remainingQuantity).toLocaleString("ko-KR")}원`}</td><td className="border-r border-gray-100 px-4 py-3">{layer.costStatus === "pending" ? <span className="text-amber-700">미확정</span> : "확정"}</td><td className="px-4 py-3">{layer.eventAt ? layer.eventAt.slice(0, 10) : "-"}</td></tr>})}{!sortedRows.length && <tr><td colSpan={10} className="px-4 py-10 text-center text-sm text-gray-400">남아 있는 원가층이 없습니다.</td></tr>}</tbody></table></div>}
       </section>
     </div>
   );
@@ -1280,6 +1283,15 @@ function StockOverview({ isMaster }: { isMaster: boolean }) {
     "overview",
   );
   const [returnHoldTab, setReturnHoldTab] = useState<"held" | "history">("held");
+  const [filterSettingsKind, setFilterSettingsKind] = useState<keyof InventoryStockFilterSettings | null>(null);
+  const appliedFilterDefaults = useRef(false);
+  const filterSettingsQuery = useQuery({ queryKey: inventoryStockFilterSettingKey, queryFn: getInventoryStockFilterSettings });
+  useEffect(() => {
+    if (!filterSettingsQuery.data || appliedFilterDefaults.current) return;
+    const settings = filterSettingsQuery.data;
+    setStockView(settings.stockView); setStatus(settings.status); setUsage(settings.usage); setDateMode(settings.dateMode);
+    appliedFilterDefaults.current = true;
+  }, [filterSettingsQuery.data]);
   const selectedStockDate =
     dateMode === "custom" ? endDate || startDate || undefined : undefined;
   const stockSnapshotQuery = useQuery({
@@ -1469,8 +1481,8 @@ function StockOverview({ isMaster }: { isMaster: boolean }) {
         <div className="space-y-3">
           <div className="flex flex-col gap-2 lg:flex-row lg:items-stretch lg:gap-3">
             <div className="flex w-full flex-col rounded-xl border border-gray-200 bg-gray-50/70 p-2.5 sm:w-[120px] sm:shrink-0">
-              <p className="mb-1 text-xs font-semibold text-gray-600">
-                재고 상태
+              <p className="mb-1 flex items-center justify-between text-xs font-semibold text-gray-600">
+                <span>재고 상태</span>{isMaster && <SearchGroupSettingsButton title="재고 상태 기본값 설정" onClick={() => setFilterSettingsKind("status")} />}
               </p>
               <Dropdown controlledValue={status}>
                 <Dropdown.Trigger compact>
@@ -1511,8 +1523,8 @@ function StockOverview({ isMaster }: { isMaster: boolean }) {
             <div className="h-px w-full bg-gray-200 lg:h-auto lg:w-px lg:self-stretch" />
 
             <div className="flex w-full flex-col rounded-xl border border-gray-200 bg-gray-50/70 p-2.5 sm:w-[120px] sm:shrink-0">
-              <p className="mb-1 text-xs font-semibold text-gray-600">
-                사용 구분
+              <p className="mb-1 flex items-center justify-between text-xs font-semibold text-gray-600">
+                <span>사용 구분</span>{isMaster && <SearchGroupSettingsButton title="사용 구분 기본값 설정" onClick={() => setFilterSettingsKind("usage")} />}
               </p>
               <Dropdown controlledValue={usage}>
                 <Dropdown.Trigger compact>
@@ -1550,8 +1562,8 @@ function StockOverview({ isMaster }: { isMaster: boolean }) {
             <div className="h-px w-full bg-gray-200 lg:h-auto lg:w-px lg:self-stretch" />
 
             <div className="flex w-full flex-col rounded-xl border border-gray-200 bg-gray-50/70 p-2.5 sm:w-[120px] sm:shrink-0">
-              <p className="mb-1 text-xs font-semibold text-gray-600">
-                조회 기간
+              <p className="mb-1 flex items-center justify-between text-xs font-semibold text-gray-600">
+                <span>조회 기간</span>{isMaster && <SearchGroupSettingsButton title="조회 기간 기본값 설정" onClick={() => setFilterSettingsKind("dateMode")} />}
               </p>
               <Dropdown controlledValue={dateMode}>
                 <Dropdown.Trigger compact>
@@ -1834,6 +1846,13 @@ function StockOverview({ isMaster }: { isMaster: boolean }) {
       </section>
       </>
       )}
+      {filterSettingsKind && (() => {
+        const kind = filterSettingsKind;
+        const current = filterSettingsQuery.data ?? { stockView: "overview", status: "all", usage: "active", dateMode: "today" };
+        const labels: Record<keyof InventoryStockFilterSettings, string> = { stockView: "전체 재고", status: "재고 상태", usage: "사용 구분", dateMode: "조회 기간" };
+        const options: Record<keyof InventoryStockFilterSettings, Array<{ value: string; label: string }>> = { stockView: [{ value: "overview", label: "전체 재고" }, { value: "return-hold", label: "반품보관" }], status: [{ value: "all", label: "전체" }, { value: "normal", label: "정상" }, { value: "out", label: "품절" }, { value: "negative", label: "마이너스" }], usage: [{ value: "all", label: "전체" }, { value: "active", label: "사용" }, { value: "inactive", label: "미사용" }], dateMode: [{ value: "today", label: "당일" }, { value: "custom", label: "날짜 선택" }] };
+        return <FilterDefaultSettingsModal title={`${labels[kind]} 기본값`} description="모든 사용자의 재고 첫 화면에 적용됩니다." options={options[kind]} initialValue={current[kind]} onClose={() => setFilterSettingsKind(null)} onSave={async (value) => { try { const settings = { [kind]: value } as Partial<InventoryStockFilterSettings>; await saveInventoryStockFilterSettings(settings); const next = { ...current, ...settings }; setStockView(next.stockView); setStatus(next.status); setUsage(next.usage); setDateMode(next.dateMode); await filterSettingsQuery.refetch(); toast.success("재고 필터 기본값을 저장했습니다."); setFilterSettingsKind(null); } catch { toast.error("기본값을 저장하지 못했습니다. 설정 SQL 적용 여부를 확인해 주세요."); } }} />;
+      })()}
     </div>
   );
 }
@@ -7701,6 +7720,11 @@ function MovementHistory({
     const endDate = `${summaryYear}-${String(column).padStart(2, "0")}-${String(new Date(summaryYear, column, 0).getDate()).padStart(2, "0")}`;
     return { startDate, endDate, key: startDate };
   };
+  const getSummaryColumnValue = (quantities: Record<string, number>, column: number) => {
+    if (movementView === "monthly") return quantities[getSummaryColumnRange(column).key] ?? 0;
+    const prefix = `${summaryYear}-${String(column).padStart(2, "0")}-`;
+    return Object.entries(quantities).reduce((total, [date, quantity]) => date.startsWith(prefix) ? total + quantity : total, 0);
+  };
   const summaryDetailQuery = useQuery({
     queryKey: [...inventoryKeys.movements, "summary-detail", summaryDetail?.itemName, summaryDetail?.direction, summaryDetail?.startDate, summaryDetail?.endDate],
     queryFn: () => getInventoryMovements({
@@ -8237,7 +8261,7 @@ function MovementHistory({
               <div className="h-px" style={{ width: summaryTableScrollWidth ? `${summaryTableScrollWidth}px` : "100%" }} />
             </div>
             {summaryQuery.isPending ? <div className="p-12"><Loading size="sm" text="변동 데이터를 불러오는 중..." /></div> : summaryQuery.isError ? <div className="p-12 text-center text-sm font-medium text-rose-700"><p>변동 데이터를 불러오지 못했습니다.</p><p className="mt-1 break-words text-xs font-normal text-rose-600">{summaryQuery.error instanceof Error ? summaryQuery.error.message : "잠시 후 다시 시도해 주세요."}</p><Button size="xs" variant="gray" className="mt-3" onClick={() => void summaryQuery.refetch()}>다시 시도</Button></div> : (
-              <table ref={summaryTableRef} className="w-full min-w-max border-collapse text-sm"><thead className="bg-brand-50 text-brand-700"><tr><th className="sticky left-0 top-4 z-30 w-32 border border-brand-200 bg-brand-50 px-3 py-3 text-left">{summarySortLabel("품목 코드", "code")}</th><th className="sticky left-32 top-4 z-30 border border-brand-200 bg-brand-50 px-3 py-3 text-left">{summarySortLabel("품목명", "name")}</th><th className="sticky top-4 z-20 min-w-20 border border-brand-200 bg-brand-50 px-3 py-3 text-center">총 수량</th>{summaryColumns.map((column) => <th key={column} className="sticky top-4 z-20 min-w-14 border border-brand-200 bg-brand-50 px-3 py-3 text-center">{movementView === "monthly" ? `${column}일` : `${column}월`}</th>)}</tr></thead><tbody>{summaryRows.length ? summaryRows.map((row) => { const columnDetails = summaryColumns.map((column) => { const range = getSummaryColumnRange(column); return { label: movementView === "monthly" ? `${column}일` : `${column}월`, total: row.quantities[range.key] ?? 0, startDate: range.startDate, endDate: range.endDate }; }).filter((column) => column.total !== 0); return <tr key={`${row.itemName}-${row.direction}`}><td className="sticky left-0 z-10 w-32 whitespace-nowrap border border-gray-200 bg-white px-3 py-3 font-mono text-xs text-gray-500">{row.itemCode || "-"}</td><td className="sticky left-32 z-10 whitespace-nowrap border border-gray-200 bg-white px-3 py-3 font-semibold">{row.itemName} <span className={row.direction === "in" ? "text-blue-600" : "text-rose-600"}>({row.direction === "in" ? "입고" : "출고"})</span></td><td className={`border border-gray-200 px-3 py-3 text-right font-bold ${row.totalQuantity > 0 ? "text-blue-600" : row.totalQuantity < 0 ? "text-rose-600" : "text-gray-400"}`}>{row.totalQuantity ? <button type="button" onClick={() => setSummaryTotalDetail({ itemName: row.itemName, direction: row.direction, total: row.totalQuantity, columns: columnDetails })} className="cursor-pointer underline decoration-current/30 underline-offset-4 hover:decoration-current">{`${row.totalQuantity > 0 ? "+" : ""}${row.totalQuantity.toLocaleString()}`}</button> : "-"}</td>{summaryColumns.map((column) => { const range = getSummaryColumnRange(column); const value = row.quantities[range.key] ?? 0; return <td key={column} className={`border border-gray-200 px-3 py-3 text-right font-semibold ${value > 0 ? "text-blue-600" : value < 0 ? "text-rose-600" : "text-gray-400"}`}>{value ? <button type="button" onClick={() => setSummaryDetail({ itemName: row.itemName, direction: row.direction, columnLabel: movementView === "monthly" ? `${column}일` : `${column}월`, startDate: range.startDate, endDate: range.endDate, total: value })} className="cursor-pointer underline decoration-current/30 underline-offset-4 hover:decoration-current">{`${value > 0 ? "+" : ""}${value.toLocaleString()}`}</button> : "-"}</td>; })}</tr>; }) : <tr><td colSpan={summaryColumns.length + 3} className="px-4 py-12 text-center text-gray-400">조건에 맞는 재고 변동이 없습니다.</td></tr>}</tbody></table>
+              <table ref={summaryTableRef} className="w-full min-w-max border-collapse text-sm"><thead className="bg-brand-50 text-brand-700"><tr><th className="sticky left-0 top-4 z-30 w-32 border border-brand-200 bg-brand-50 px-3 py-3 text-left">{summarySortLabel("품목 코드", "code")}</th><th className="sticky left-32 top-4 z-30 border border-brand-200 bg-brand-50 px-3 py-3 text-left">{summarySortLabel("품목명", "name")}</th><th className="sticky top-4 z-20 min-w-20 border border-brand-200 bg-brand-50 px-3 py-3 text-center">총 수량</th>{summaryColumns.map((column) => <th key={column} className="sticky top-4 z-20 min-w-14 border border-brand-200 bg-brand-50 px-3 py-3 text-center">{movementView === "monthly" ? `${column}일` : `${column}월`}</th>)}</tr></thead><tbody>{summaryRows.length ? summaryRows.map((row) => { const columnDetails = summaryColumns.map((column) => { const range = getSummaryColumnRange(column); return { label: movementView === "monthly" ? `${column}일` : `${column}월`, total: getSummaryColumnValue(row.quantities, column), startDate: range.startDate, endDate: range.endDate }; }).filter((column) => column.total !== 0); return <tr key={`${row.itemName}-${row.direction}`}><td className="sticky left-0 z-10 w-32 whitespace-nowrap border border-gray-200 bg-white px-3 py-3 font-mono text-xs text-gray-500">{row.itemCode || "-"}</td><td className="sticky left-32 z-10 whitespace-nowrap border border-gray-200 bg-white px-3 py-3 font-semibold">{row.itemName} <span className={row.direction === "in" ? "text-blue-600" : "text-rose-600"}>({row.direction === "in" ? "입고" : "출고"})</span></td><td className={`border border-gray-200 px-3 py-3 text-right font-bold ${row.totalQuantity > 0 ? "text-blue-600" : row.totalQuantity < 0 ? "text-rose-600" : "text-gray-400"}`}>{row.totalQuantity ? <button type="button" onClick={() => setSummaryTotalDetail({ itemName: row.itemName, direction: row.direction, total: row.totalQuantity, columns: columnDetails })} className="cursor-pointer underline decoration-current/30 underline-offset-4 hover:decoration-current">{`${row.totalQuantity > 0 ? "+" : ""}${row.totalQuantity.toLocaleString()}`}</button> : "-"}</td>{summaryColumns.map((column) => { const range = getSummaryColumnRange(column); const value = getSummaryColumnValue(row.quantities, column); return <td key={column} className={`border border-gray-200 px-3 py-3 text-right font-semibold ${value > 0 ? "text-blue-600" : value < 0 ? "text-rose-600" : "text-gray-400"}`}>{value ? <button type="button" onClick={() => setSummaryDetail({ itemName: row.itemName, direction: row.direction, columnLabel: movementView === "monthly" ? `${column}일` : `${column}월`, startDate: range.startDate, endDate: range.endDate, total: value })} className="cursor-pointer underline decoration-current/30 underline-offset-4 hover:decoration-current">{`${value > 0 ? "+" : ""}${value.toLocaleString()}`}</button> : "-"}</td>; })}</tr>; }) : <tr><td colSpan={summaryColumns.length + 3} className="px-4 py-12 text-center text-sm text-gray-400">조건에 맞는 재고 변동이 없습니다.</td></tr>}</tbody></table>
             )}
           </div>
           {summaryQuery.hasNextPage && (

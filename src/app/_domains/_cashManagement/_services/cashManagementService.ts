@@ -37,6 +37,15 @@ const getKoreaDateRange = (date: string) => {
   return { start: startDate.toISOString(), end: endDate.toISOString() };
 };
 
+const getTransferStore = (
+  jsonb: Record<string, unknown>,
+  paymentType: string,
+): "ovape" | "eguVape" => {
+  if (jsonb.storeName === "ovape") return "ovape";
+  if (jsonb.storeName === "egu_vape") return "eguVape";
+  return paymentType.startsWith("egu_") ? "eguVape" : "ovape";
+};
+
 export const getDailyCashSales = async (
   date: string,
 ): Promise<DailyCashSales> => {
@@ -196,7 +205,7 @@ export const getDailyPaymentSales = async (
             logId: String(log.id ?? `${date}-${logIndex}`),
             paymentIndex,
             paymentType: splitType,
-            store: splitType.startsWith("egu_") ? "eguVape" : "ovape",
+            store: getTransferStore(jsonb, splitType),
             payerName,
             amount: Math.abs(splitAmount),
           });
@@ -220,7 +229,7 @@ export const getDailyPaymentSales = async (
           logId: String(log.id ?? `${date}-${logIndex}`),
           paymentIndex: 0,
           paymentType,
-          store: paymentType.startsWith("egu_") ? "eguVape" : "ovape",
+          store: getTransferStore(jsonb, paymentType),
           payerName,
           amount: Math.abs(amount),
         });
