@@ -1888,7 +1888,7 @@ function PayrollCalculationModal({ title, journals, includeOtherExpenses = false
     .filter((expense) => expense.name.trim() || expense.amount.trim())
     .map((expense) => ({ name: expense.name.trim(), amount: Number(expense.amount) }));
   const areOtherExpensesValid = otherExpenses.every(
-    (expense) => expense.name && Number.isInteger(expense.amount) && expense.amount >= 0,
+    (expense) => expense.name && Number.isInteger(expense.amount),
   );
   const otherExpenseTotal = areOtherExpensesValid
     ? otherExpenses.reduce((sum, expense) => sum + expense.amount, 0)
@@ -1909,7 +1909,7 @@ function PayrollCalculationModal({ title, journals, includeOtherExpenses = false
           {otherExpenseInputs.map((expense, index) => (
             <div key={expense.id} className="grid gap-3 sm:grid-cols-2">
               <Field label="카테고리 입력"><input value={expense.name} onChange={(event) => setOtherExpenseInputs((current) => current.map((item) => item.id === expense.id ? { ...item, name: event.target.value } : item))} placeholder="카테고리 입력" className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm" /></Field>
-              <Field label={expense.name.trim() || "금액"}><input type="number" min="0" value={expense.amount} onChange={(event) => setOtherExpenseInputs((current) => current.map((item) => item.id === expense.id ? { ...item, amount: event.target.value } : item))} placeholder="금액 입력" className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm" /></Field>
+              <Field label={expense.name.trim() || "금액"}><input type="number" value={expense.amount} onChange={(event) => setOtherExpenseInputs((current) => current.map((item) => item.id === expense.id ? { ...item, amount: event.target.value } : item))} placeholder="금액 입력" className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm" /></Field>
               {index > 0 && <div className="flex justify-end sm:col-span-2"><Button size="xs" variant="gray" onClick={() => setOtherExpenseInputs((current) => current.filter((item) => item.id !== expense.id))}>삭제</Button></div>}
             </div>
           ))}
@@ -1919,7 +1919,7 @@ function PayrollCalculationModal({ title, journals, includeOtherExpenses = false
       </div>
       <div className="mt-4 shrink-0 border-t border-gray-200 bg-white pt-3">
         <div className="rounded-xl border border-brand-200 bg-brand-50 p-3"><p className="text-xs font-semibold text-brand-700">최종 지급액</p><p className="mt-1 text-2xl font-bold text-brand-800">{calculatedTotal.toLocaleString("ko-KR")}원</p></div>
-        <div className="mt-3 flex justify-end gap-2"><Button variant="gray" onClick={onCancel}>취소</Button><Button disabled={!Number.isInteger(rate) || rate <= 0 || !Number.isInteger(meal) || meal < 0 || !areOtherExpensesValid} onClick={() => onSubmit(rate, meal, otherExpenses)}>지급 확정</Button></div>
+        <div className="mt-3 flex justify-end gap-2"><Button variant="gray" onClick={onCancel}>취소</Button><Button disabled={!Number.isInteger(rate) || rate <= 0 || !Number.isInteger(meal) || meal < 0 || !areOtherExpensesValid || calculatedTotal <= 0} onClick={() => onSubmit(rate, meal, otherExpenses)}>지급 확정</Button></div>
       </div>
     </div>
   );
@@ -1952,10 +1952,11 @@ function ManualPayrollHistoryModal({
   const [note, setNote] = useState("");
   const wage = Number(wageAmount);
   const meal = Number(mealAmount);
+  const isWageValid = Number.isFinite(wage) && (paymentKind === "salary" || wage >= 0);
   const total =
-    (Number.isFinite(wage) && wage >= 0 ? wage : 0) +
+    (isWageValid ? wage : 0) +
     (Number.isFinite(meal) && meal >= 0 ? meal : 0);
-  const canSubmit = Boolean(workerName && payrollMonth && paidOn && total > 0 && paidOn < "2026-08-01");
+  const canSubmit = Boolean(workerName && payrollMonth && paidOn && isWageValid && total !== 0 && paidOn < "2026-08-01");
 
   return (
     <div className="p-5">
@@ -1965,7 +1966,7 @@ function ManualPayrollHistoryModal({
         <Field label="지급 대상 월"><input type="month" max="2026-07" value={payrollMonth} onChange={(event) => setPayrollMonth(event.target.value)} className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-900" /></Field>
         <Field label="실제 지급일"><input type="date" max="2026-07-31" value={paidOn} onChange={(event) => setPaidOn(event.target.value)} className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-900" /></Field>
         <Field label="지급 구분"><select value={paymentKind} onChange={(event) => setPaymentKind(event.target.value as "advance" | "salary")} className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-900"><option value="salary">월급 지급</option><option value="advance">선지급</option></select></Field>
-        <Field label="월급"><input type="number" min="0" value={wageAmount} onChange={(event) => setWageAmount(event.target.value)} placeholder="월급 입력" className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-900" /></Field>
+        <Field label="월급"><input type="number" min={paymentKind === "salary" ? undefined : "0"} value={wageAmount} onChange={(event) => setWageAmount(event.target.value)} placeholder="월급 입력" className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-900" /></Field>
         <Field label="총근무 식대"><input type="number" min="0" value={mealAmount} onChange={(event) => setMealAmount(event.target.value)} placeholder="식대 합계 입력" className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-900" /></Field>
         <Field label="메모 (선택)" className="sm:col-span-3"><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="예: 계좌이체 완료" className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-900" /></Field>
       </div>

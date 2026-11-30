@@ -377,6 +377,7 @@ export type InventoryValuation = {
   layerQuantity: number;
   pendingQuantity: number;
   items: Array<{
+    itemId: number | null;
     itemName: string;
     layerQuantity: number;
     confirmedQuantity: number;
@@ -387,7 +388,10 @@ export type InventoryValuation = {
 
 export type InventoryCostLayerCandidate = {
   id: string;
+  itemId: number | null;
   itemName: string;
+  itemCode: string;
+  sourceItemName: string;
   remainingQuantity: number;
   unitCost: number | null;
   costStatus: "confirmed" | "pending";
@@ -396,19 +400,60 @@ export type InventoryCostLayerCandidate = {
   referenceType: string;
 };
 
+type CostLayerItem = { id: number; item_name: string; item_code: string };
+
+const getCostLayerItemResolver = async () => {
+  const [itemRows, linksResult] = await Promise.all([
+    getAllOverviewItems(),
+    supabase.from("inventory_renewal_item_links").select("legacy_item_name,item_id"),
+  ]);
+  const itemsById = new Map<number, CostLayerItem>(
+    itemRows.map((item) => [Number(item.id), item]),
+  );
+  const itemIdByCurrentName = new Map(
+    itemRows.map((item) => [normalizeInventoryItemName(item.item_name), Number(item.id)]),
+  );
+  const linkedItemIdByLegacyName = new Map(
+    (linksResult.error ? [] : linksResult.data ?? []).map((link) => [
+      normalizeInventoryItemName(link.legacy_item_name),
+      Number(link.item_id),
+    ]),
+  );
+
+  return (layer: { item_id: number | null; item_name: string }) => {
+    const sourceItemName = normalizeInventoryItemName(layer.item_name);
+    const itemId =
+      layer.item_id == null
+        ? linkedItemIdByLegacyName.get(sourceItemName) ?? itemIdByCurrentName.get(sourceItemName) ?? null
+        : Number(layer.item_id);
+    const item = itemId == null ? undefined : itemsById.get(itemId);
+    return {
+      itemId,
+      itemName: item ? normalizeInventoryItemName(item.item_name) : sourceItemName,
+      itemCode: item?.item_code ?? "",
+      sourceItemName,
+    };
+  };
+};
+
 // 마스터 전용 RLS가 적용된 FIFO 원가층 잔량으로 현재 보유 원가를 계산한다.
 export const getCurrentInventoryValuation = async (): Promise<InventoryValuation> => {
-  const { data, error } = await supabase
-    .from("inventory_cost_layers")
-    .select("item_name,remaining_quantity,unit_cost,cost_status")
-    .gt("remaining_quantity", 0);
+  const [{ data, error }, resolveItem] = await Promise.all([
+    supabase
+      .from("inventory_cost_layers")
+      .select("item_id,item_name,remaining_quantity,unit_cost,cost_status")
+      .gt("remaining_quantity", 0),
+    getCostLayerItemResolver(),
+  ]);
   if (error) throw error;
 
   const values = new Map<string, InventoryValuation["items"][number]>();
   for (const layer of data ?? []) {
-    const itemName = normalizeInventoryItemName(layer.item_name);
-    const current = values.get(itemName) ?? {
-      itemName,
+    const identity = resolveItem(layer);
+    const key = identity.itemId == null ? `legacy:${identity.sourceItemName}` : `item:${identity.itemId}`;
+    const current = values.get(key) ?? {
+      itemId: identity.itemId,
+      itemName: identity.itemName,
       layerQuantity: 0,
       confirmedQuantity: 0,
       pendingQuantity: 0,
@@ -422,7 +467,7 @@ export const getCurrentInventoryValuation = async (): Promise<InventoryValuation
       current.confirmedQuantity += quantity;
       current.totalCost += quantity * Number(layer.unit_cost);
     }
-    values.set(itemName, current);
+    values.set(key, current);
   }
   const items = [...values.values()].sort((left, right) =>
     left.itemName.localeCompare(right.itemName, "ko-KR"),
@@ -436,11 +481,14 @@ export const getCurrentInventoryValuation = async (): Promise<InventoryValuation
 };
 
 export const getCurrentInventoryCostLayers = async (): Promise<InventoryCostLayerCandidate[]> => {
-  const { data, error } = await supabase
-    .from("inventory_cost_layers")
-    .select("id,item_name,remaining_quantity,unit_cost,cost_status,inventory_cost_events!inner(event_at,event_type,reference_type)")
-    .gt("remaining_quantity", 0)
-    .order("queue_sequence");
+  const [{ data, error }, resolveItem] = await Promise.all([
+    supabase
+      .from("inventory_cost_layers")
+      .select("id,item_id,item_name,remaining_quantity,unit_cost,cost_status,inventory_cost_events!inner(item_id,event_at,event_type,reference_type)")
+      .gt("remaining_quantity", 0)
+      .order("queue_sequence"),
+    getCostLayerItemResolver(),
+  ]);
   if (error) throw error;
   return (data ?? []).map((layer) => {
     const event = Array.isArray(layer.inventory_cost_events)
@@ -448,7 +496,7 @@ export const getCurrentInventoryCostLayers = async (): Promise<InventoryCostLaye
       : layer.inventory_cost_events;
     return {
       id: String(layer.id),
-      itemName: normalizeInventoryItemName(layer.item_name),
+      ...resolveItem({ ...layer, item_id: layer.item_id ?? event?.item_id ?? null }),
       remainingQuantity: Number(layer.remaining_quantity),
       unitCost: layer.unit_cost == null ? null : Number(layer.unit_cost),
       costStatus: layer.cost_status as "confirmed" | "pending",

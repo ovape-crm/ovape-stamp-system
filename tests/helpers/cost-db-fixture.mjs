@@ -17,6 +17,7 @@ export async function initializeCostTestDb(db) {
     insert into public.users(id,oss_role) values ('${master}','master');
     grant select on public.users to authenticated;
     create table public.items(id bigint primary key,item_name text,created_at timestamptz default now());
+    create table public.inventory_renewal_item_links(legacy_item_name text primary key,item_id bigint not null references public.items(id),updated_by uuid not null references auth.users(id));
     create table public.inventory_balances(item_name text primary key,quantity integer,updated_at timestamptz default now());
     create table public.after_service_outbound_cost_allocations(id uuid primary key default gen_random_uuid(),after_service_id bigint,source_receipt_line_id uuid,unit_price integer,outbound_quantity integer,received_quantity integer default 0,created_at timestamptz default now());
     create table public.settlement_expenses(id uuid primary key,source_log_id bigint,amount integer,category text);
@@ -66,6 +67,7 @@ export async function initializeCostTestDb(db) {
     "20260909010000_allow_manual_cost_for_existing_store_product_as",
     "20260911000000_allow_zero_cost_store_product_as_inbound",
     "20260912000000_default_missing_store_product_as_cost_to_zero",
+    "20261130020000_resolve_renamed_inventory_cost_layers",
   ])
     await db.exec(await sqlFile(file));
   await db.exec(`

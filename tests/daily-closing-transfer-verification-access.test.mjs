@@ -16,6 +16,20 @@ const invalidationMigration = await readFile(
   ),
   "utf8",
 );
+const transferStoreService = await readFile(
+  new URL(
+    "../src/app/_domains/_cashManagement/_services/cashManagementService.ts",
+    import.meta.url,
+  ),
+  "utf8",
+);
+const storeChangeInvalidationMigration = await readFile(
+  new URL(
+    "../supabase/migrations/20261130010000_reverify_transfer_after_store_change.sql",
+    import.meta.url,
+  ),
+  "utf8",
+);
 
 test("스태프·어드민·마스터 모두 이체 확인을 저장할 수 있다", () => {
   assert.match(
@@ -53,4 +67,16 @@ test("이체 확인 표시는 확인한 실제 결제수단 행에 표시한다"
 
   assert.match(report, /verifiedPaymentTypes\.has\(item\.paymentType\)/);
   assert.doesNotMatch(report, /item\.label === "이체" && transferVerified/);
+});
+
+test("출고 이력에서 선택한 매장으로 이체 확인 카드를 분류한다", () => {
+  assert.match(transferStoreService, /jsonb\.storeName === "ovape"/);
+  assert.match(transferStoreService, /jsonb\.storeName === "egu_vape"/);
+  assert.match(transferStoreService, /store: getTransferStore\(jsonb, splitType\)/);
+  assert.match(transferStoreService, /store: getTransferStore\(jsonb, paymentType\)/);
+});
+
+test("미마감 이체 확인은 출고 매장 변경 시에도 무효화한다", () => {
+  assert.match(storeChangeInvalidationMigration, /old\.jsonb->>'storeName' is distinct from new\.jsonb->>'storeName'/);
+  assert.match(storeChangeInvalidationMigration, /delete from public\.daily_closing_transfer_verifications/);
 });
