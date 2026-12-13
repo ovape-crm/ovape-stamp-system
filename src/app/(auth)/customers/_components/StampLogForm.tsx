@@ -13,7 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { itemKeys } from "@/app/_domains/_item/_queryKeys/itemKeys";
 import { searchOutboundItems } from "@/app/_domains/_item/_services/itemService";
 import { getLiquidSaleExtraBottlePrices, getLiquidSalePriceRules, liquidSaleExtraBottlePriceKey, liquidSalePriceRuleKey } from "@/app/_domains/_item/_services/liquidSalePriceRuleService";
-import { calculateLiquidSale, type LiquidKind } from "@/app/_domains/_item/_utils/liquidSaleCalculation";
+import { calculateLiquidSale, getLiquidCouponValidationError, type LiquidKind } from "@/app/_domains/_item/_utils/liquidSaleCalculation";
 import { useOutboundMemoRules } from "@/app/_domains/_item/_hooks/useOutboundMemoRules";
 import type { ItemType } from "@/app/_domains/_item/_types/item.types";
 import type {
@@ -204,6 +204,8 @@ export default function StampLogForm({
     hasItems: boolean;
     hasDeliveryInfo: boolean;
     hasCompletedBasicSequence: boolean;
+    hasValidCouponSelection: boolean;
+    couponValidationMessage: string;
   }) => void;
   /** step 모드에서 2번 스텝의 출고 특이사항 입력 오른쪽에 함께 렌더링할 요소 (예: 출고 예약 토글) */
   reservationSlot?: React.ReactNode;
@@ -259,7 +261,7 @@ export default function StampLogForm({
   const [couponBreathType, setCouponBreathType] = useState<
     BreathTypeEnumType["value"] | ""
   >(initialCouponUse?.breathType ?? "");
-  const [couponCustomMemo, setCouponCustomMemo] = useState(
+  const [couponCustomMemo] = useState(
     initialCouponUse?.customMemo ?? "",
   );
   const [isCouponEditOpen, setIsCouponEditOpen] = useState(false);
@@ -609,8 +611,8 @@ export default function StampLogForm({
     ? { breathType: couponBreathType === BreathTypeEnum.MTL.value ? "mtl" as const : "dtl" as const, saleKind: couponSaleKind, quantity: couponUseQuantity }
     : undefined;
   let liquidSaleCalculation: ReturnType<typeof calculateLiquidSale> | undefined;
-  let liquidSaleError = "";
-  if (isLiquidAutoSaleEligible && !liquidRulesQuery.isPending && !liquidExtraPricesQuery.isPending) {
+  let liquidSaleError = getLiquidCouponValidationError(automaticLiquidLines, liquidCoupon);
+  if (!liquidSaleError && isLiquidAutoSaleEligible && !liquidRulesQuery.isPending && !liquidExtraPricesQuery.isPending) {
     try { liquidSaleCalculation = calculateLiquidSale(automaticLiquidLines, liquidRulesQuery.data ?? [], liquidExtraPricesQuery.data ?? [], liquidCoupon); }
     catch (error) { liquidSaleError = error instanceof Error ? error.message : "액상 판매금액을 계산하지 못했습니다."; }
   }
@@ -1037,6 +1039,8 @@ export default function StampLogForm({
       hasPaymentType: hasValidPayment,
       hasItems: draftLines.length > 0,
       hasDeliveryInfo: hasValidDeliveryInfo,
+      hasValidCouponSelection,
+      couponValidationMessage: liquidSaleError,
       hasCompletedBasicSequence:
         hasConfirmedStore &&
         hasConfirmedDeliveryMethod &&
@@ -1051,6 +1055,7 @@ export default function StampLogForm({
     hasConfirmedDeliveryMethod,
     draftLines,
     hasValidCouponSelection,
+    liquidSaleError,
   ]);
 
   const stepOneDeliveryRef = useRef<HTMLDivElement>(null);
@@ -2962,6 +2967,9 @@ export default function StampLogForm({
     string[]
   >([]);
   useEffect(() => {
+    const currentFinalReviewRowIds = finalReviewRowKey
+      ? finalReviewRowKey.split("|")
+      : [];
     if (!isFinalReview || !showFinalItemList) {
       setCheckedFinalReviewRows([]);
       onFinalReviewAcknowledgedChange?.(false);
@@ -2976,8 +2984,8 @@ export default function StampLogForm({
     }
     setCheckedFinalReviewRows((current) =>
       autoCheckFinalReviewItems
-        ? finalReviewRowIds
-        : current.filter((rowId) => finalReviewRowIds.includes(rowId)),
+        ? currentFinalReviewRowIds
+        : current.filter((rowId) => currentFinalReviewRowIds.includes(rowId)),
     );
   }, [
     autoCheckFinalReviewItems,

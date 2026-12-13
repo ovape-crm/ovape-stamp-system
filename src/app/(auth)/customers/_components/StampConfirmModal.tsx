@@ -470,6 +470,8 @@ export default function StampConfirmModal({
     hasItems: false,
     hasDeliveryInfo: true,
     hasCompletedBasicSequence: false,
+    hasValidCouponSelection: true,
+    couponValidationMessage: "",
   });
   const initialFinalItemKey = JSON.stringify(
     (initialLogMeta?.items ?? []).map((item) => ({
@@ -631,6 +633,16 @@ export default function StampConfirmModal({
     if (submittingRef.current) return;
     if (!hasRequiredAdjustmentNote) {
       toast.error("특이사항을 입력해 주세요.");
+      return;
+    }
+    if (
+      (mode === "add" || mode === "edit") &&
+      !formValidity.hasValidCouponSelection
+    ) {
+      toast.error(
+        `${formValidity.couponValidationMessage}\n쿠폰 적용 액상을 확인해 주세요.`,
+        { style: { whiteSpace: "pre-line" } },
+      );
       return;
     }
     const stampAccrual = stampLog?.logMeta.stampAccrual;
@@ -1733,6 +1745,7 @@ export default function StampConfirmModal({
                         effectiveFormCustomerMode !== "x" &&
                         !hasSelectedShipmentTiming)
                     : !formValidity.hasItems ||
+                      !formValidity.hasValidCouponSelection ||
                       !hasValidSplitPaymentAmounts ||
                       (requiresXCustomerInfo &&
                         (isSearchingCustomer ||
@@ -1879,6 +1892,7 @@ export default function StampConfirmModal({
               disabled={
                 !stampLog ||
                 isSubmitting ||
+                !formValidity.hasValidCouponSelection ||
                 (addStep === 3 &&
                   usesStandardSalesFlow &&
                   (!hasAcknowledgedFinalSummary ||

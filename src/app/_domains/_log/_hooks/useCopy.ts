@@ -111,17 +111,6 @@ const useCopy = () => {
             typeof payment.amount === "number",
         )
       : [];
-    const hasTransactionTag = Boolean(
-      log.jsonb?.couponUse ||
-      log.jsonb?.discount ||
-      (typeof log.jsonb?.deliveryFee === "number" &&
-        log.jsonb.deliveryFee > 0) ||
-      log.jsonb?.deliveryType === "self" ||
-      log.jsonb?.deliveryType === "customer_quick" ||
-      (typeof log.jsonb?.reservationDate === "string" &&
-        log.jsonb.reservationDate.trim()),
-    );
-
     const isEguPayment =
       typeof paymentTypeValue === "string" &&
       paymentTypeValue.startsWith("egu_");

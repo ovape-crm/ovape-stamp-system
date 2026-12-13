@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateLiquidSale, formatLiquidSaleComposition } from "../src/app/_domains/_item/_utils/liquidSaleCalculation.ts";
+import { calculateLiquidSale, formatLiquidSaleComposition, getLiquidCouponValidationError } from "../src/app/_domains/_item/_utils/liquidSaleCalculation.ts";
 
 const rules = [
   { id: "single", breath_type: "mtl", event_quantity: 1, basic_quantity: 0, sale_price: 23000 },
@@ -45,4 +45,10 @@ test("쿠폰 선택 분류를 먼저 차감하고 남은 병수로 계산한다"
 
 test("쿠폰 대상 병수가 부족하면 계산을 막는다", () => {
   assert.throws(() => calculateLiquidSale([{ liquidSaleKind: "mtl_basic", quantity: 1 }], rules, extras, { breathType: "mtl", saleKind: "event", quantity: 1 }), /수량이 쿠폰 사용 수량보다 적습니다/);
+});
+
+test("품목이 없거나 쿠폰 대상이 아닌 경우에도 쿠폰 대상 액상 검증 오류를 반환한다", () => {
+  const coupon = { breathType: "mtl", saleKind: "event", quantity: 1 };
+  assert.match(getLiquidCouponValidationError([], coupon), /입호흡 · 이벤트 액상 수량이 쿠폰 사용 수량보다 적습니다/);
+  assert.match(getLiquidCouponValidationError([{ liquidSaleKind: "dtl_event", quantity: 1 }], coupon), /입호흡 · 이벤트 액상 수량이 쿠폰 사용 수량보다 적습니다/);
 });

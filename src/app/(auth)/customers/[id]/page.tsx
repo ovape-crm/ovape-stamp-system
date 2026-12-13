@@ -333,6 +333,16 @@ export default function CustomerDetailPage() {
               <>
                 <h2 id="follow-up-alert-title" className="text-lg font-bold text-gray-900">처리 필요 특이사항이 {followUpQuery.data?.length}건 있습니다.</h2>
                 <p className="mt-2 whitespace-pre-line text-sm text-gray-600">처리하기 전에는 다른 작업을 진행할 수 없습니다.{"\n"}지금 처리하거나 나중에 처리할지 선택하세요.</p>
+                <div className="mt-4 max-h-56 space-y-2 overflow-y-auto">
+                  {followUpQuery.data?.map((remark) => (
+                    <article key={remark.id} className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5">
+                      <p className="text-xs font-bold text-amber-800">
+                        최초 작성 · {new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(remark.created_at))} · {remark.created_by_name}
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-900">{remark.content}</p>
+                    </article>
+                  ))}
+                </div>
                 <div className="mt-5 flex justify-end gap-2">
                   <Button size="sm" variant="gray" onClick={() => setFollowUpDecision('later')}>나중에 처리</Button>
                   <Button size="sm" onClick={() => setFollowUpDecision('now')}>지금 처리</Button>
