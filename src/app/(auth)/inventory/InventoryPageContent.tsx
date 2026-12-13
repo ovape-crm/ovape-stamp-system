@@ -1345,7 +1345,7 @@ function StockOverview({ isMaster }: { isMaster: boolean }) {
           }
         : { ...item, quantity: 0, updated_at: null };
     });
-  }, [renewalQuery.data?.items, selectedStockDate, stockSnapshotQuery.data]);
+  }, [renewalQuery.data?.items, renewalQuery.data?.links, selectedStockDate, stockSnapshotQuery.data]);
   const trackedItems = useMemo(
     () => stockItems.filter((item) => item.is_tracked && item.item_id != null),
     [stockItems],
@@ -2111,7 +2111,7 @@ function ReceiptManager({
     queryFn: getRenewalInventoryOverview,
   });
   const items = (renewalItemsQuery.data?.items ?? allItems).filter(
-    (item) => item.is_tracked,
+    (item) => item.is_tracked && item.is_use,
   );
   const itemCodeByName = useMemo(
     () => new Map<string, string>(allItems.map((item) => [item.item_name, item.item_code])),

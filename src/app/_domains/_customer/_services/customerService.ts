@@ -200,6 +200,7 @@ export const getCustomers = async (
                 ? (log.jsonb as Record<string, unknown>)
                 : {};
             const paymentType = String(jsonb.paymentType ?? "");
+            if (paymentType === PaymentTypeEnum.REMARK.value) return true;
             if (excludedPaymentTypes.has(paymentType)) return false;
 
             const splitPaymentTotal = Array.isArray(jsonb.payments)

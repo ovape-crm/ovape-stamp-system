@@ -173,7 +173,7 @@ test("업체 불량교환 도매처는 선택 제품의 입고 이력이 있는 
 
 test("업체 불량교환 품목 검색은 현재 재고가 있는 품목만 허용한다", () => {
   assert.match(createModal, /caseType === "vendor_exchange"[\s\S]*?searchInStockItemOptions/);
-  assert.match(itemService, /searchInStockItemOptions[\s\S]*?quantityByName\.get\(normalizeItemName\(item\.item_name\)\) \?\? 0\) > 0/);
+  assert.match(itemService, /searchInStockItemOptions[\s\S]*?getInventoryQuantitiesByItemId\(items\)[\s\S]*?quantityByItemId\.get\(String\(item\.id\)\) \?\? 0\) > 0/);
   assert.match(itemService, /for \(let from = 0; options\.length < limit; from \+= pageSize\)/);
 });
 

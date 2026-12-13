@@ -52,14 +52,6 @@ const StampHistoryItem = ({
   const isHistoricalSheetImport = Boolean(log.jsonb?.historicalSheetImport);
   const isSplitPayment =
     Array.isArray(log.jsonb?.payments) && log.jsonb.payments.length >= 2;
-  const hasTransactionTag = Boolean(
-    log.jsonb?.discount ||
-    (typeof log.jsonb?.deliveryFee === "number" && log.jsonb.deliveryFee > 0) ||
-    log.jsonb?.deliveryType === "self" ||
-    log.jsonb?.deliveryType === "customer_quick" ||
-    (typeof log.jsonb?.reservationDate === "string" &&
-      log.jsonb.reservationDate.trim()),
-  );
   const hasPrimaryAction = Boolean(onConfirm || (showCopy && !isLocked));
   const hasActionMenu =
     !isLocked && ((isMaster && Boolean(onManage)) || isAdmin);

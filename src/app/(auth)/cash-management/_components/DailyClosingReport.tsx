@@ -162,6 +162,7 @@ export default function DailyClosingReport({
   const [checkedTransfers, setCheckedTransfers] = useState<Record<string, boolean>>({});
   const [savedTransfers, setSavedTransfers] = useState<Record<string, boolean>>({});
   const [isViewingSavedTransfers, setIsViewingSavedTransfers] = useState(false);
+  const [isTransferVerificationDismissed, setIsTransferVerificationDismissed] = useState(false);
   const usesTransferVerification = businessDate >= "2026-09-23";
   const usesSeparatedOutboundSummary = businessDate >= "2026-07-31";
 
@@ -216,6 +217,10 @@ export default function DailyClosingReport({
   const closingTasks = checklistItems.filter(
     (item) => item.phase === "closing",
   );
+
+  useEffect(() => {
+    setIsTransferVerificationDismissed(false);
+  }, [businessDate]);
 
   useEffect(() => {
     const savedDraft = window.sessionStorage.getItem(
@@ -783,10 +788,17 @@ export default function DailyClosingReport({
           </div>
         </section>
         <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
-          {usesTransferVerification && (!isTransferVerificationSaved || isViewingSavedTransfers) && <TransferVerificationCards stores={transferStores} checkedTransfers={checkedTransfers} onToggle={toggleTransfer} disabled={isClosed || isTransferVerificationSaved} onSave={saveTransferVerification} canSave={allTransfersChecked} onClose={isTransferVerificationSaved ? () => setIsViewingSavedTransfers(false) : undefined} />}
-          <div className={`${isTransferVerificationSaved && !isViewingSavedTransfers ? "grid" : "hidden"} gap-3 md:grid-cols-2 xl:grid-cols-[170px_170px_140px_minmax(0,1fr)]`}>
-            <SalesBreakdownCard title="오베이프 매출" items={paymentSales.ovapeBreakdown} rowCount={Math.max(paymentSales.ovapeBreakdown.length, paymentSales.eguVapeBreakdown.length)} verifiedPaymentTypes={new Set(transferStores[0].entries.filter((entry) => savedTransfers[entry.id]).map((entry) => entry.paymentType))} onTransferVerifiedClick={() => setIsViewingSavedTransfers(true)} />
-            <SalesBreakdownCard title="이구베이프 매출" items={paymentSales.eguVapeBreakdown} rowCount={Math.max(paymentSales.ovapeBreakdown.length, paymentSales.eguVapeBreakdown.length)} verifiedPaymentTypes={new Set(transferStores[1].entries.filter((entry) => savedTransfers[entry.id]).map((entry) => entry.paymentType))} onTransferVerifiedClick={() => setIsViewingSavedTransfers(true)} />
+          {usesTransferVerification && (!isTransferVerificationSaved || isViewingSavedTransfers) && !isTransferVerificationDismissed && <TransferVerificationCards stores={transferStores} checkedTransfers={checkedTransfers} onToggle={toggleTransfer} disabled={isClosed || isTransferVerificationSaved} onSave={saveTransferVerification} canSave={allTransfersChecked} showSave={!isTransferVerificationSaved} onClose={() => { setIsViewingSavedTransfers(false); setIsTransferVerificationDismissed(true); }} />}
+          {usesTransferVerification && isTransferVerificationDismissed && !isTransferVerificationSaved && (
+            <div className="mb-3 flex justify-end">
+              <Button size="sm" variant="gray" onClick={() => setIsTransferVerificationDismissed(false)}>
+                개별 이체 내역 확인
+              </Button>
+            </div>
+          )}
+          <div className={`${(isTransferVerificationSaved && !isViewingSavedTransfers) || isTransferVerificationDismissed ? "grid" : "hidden"} gap-3 md:grid-cols-2 xl:grid-cols-[170px_170px_140px_minmax(0,1fr)]`}>
+            <SalesBreakdownCard title="오베이프 매출" items={paymentSales.ovapeBreakdown} rowCount={Math.max(paymentSales.ovapeBreakdown.length, paymentSales.eguVapeBreakdown.length)} verifiedPaymentTypes={isTransferVerificationDismissed && !isTransferVerificationSaved ? new Set() : new Set(transferStores[0].entries.filter((entry) => savedTransfers[entry.id]).map((entry) => entry.paymentType))} onTransferVerifiedClick={() => { setIsTransferVerificationDismissed(false); setIsViewingSavedTransfers(true); }} />
+            <SalesBreakdownCard title="이구베이프 매출" items={paymentSales.eguVapeBreakdown} rowCount={Math.max(paymentSales.ovapeBreakdown.length, paymentSales.eguVapeBreakdown.length)} verifiedPaymentTypes={isTransferVerificationDismissed && !isTransferVerificationSaved ? new Set() : new Set(transferStores[1].entries.filter((entry) => savedTransfers[entry.id]).map((entry) => entry.paymentType))} onTransferVerifiedClick={() => { setIsTransferVerificationDismissed(false); setIsViewingSavedTransfers(true); }} />
             <div className="flex min-h-36 flex-col overflow-hidden rounded-xl border border-gray-200 bg-gray-50">
               <div className="flex min-h-0 flex-1 flex-col p-4">
                 <h2 className="border-b border-gray-200 pb-2 text-sm font-bold text-gray-800">
@@ -1049,6 +1061,7 @@ function TransferVerificationCards({
   disabled,
   onSave,
   canSave,
+  showSave,
   onClose,
 }: {
   stores: Array<{ store: "ovape" | "eguVape"; label: string; entries: DailyPaymentSales["transferDetails"] }>;
@@ -1057,6 +1070,7 @@ function TransferVerificationCards({
   disabled: boolean;
   onSave: () => void | Promise<void>;
   canSave: boolean;
+  showSave: boolean;
   onClose?: () => void;
 }) {
   return (
@@ -1076,7 +1090,7 @@ function TransferVerificationCards({
           </div>;
         })}
       </div>
-      {!onClose && <div className="mt-4 flex justify-end"><Button type="button" size="sm" onClick={onSave} disabled={!canSave}>저장</Button></div>}
+      {showSave && <div className="mt-4 flex justify-end"><Button type="button" size="sm" onClick={onSave} disabled={!canSave}>저장</Button></div>}
     </div>
   );
 }

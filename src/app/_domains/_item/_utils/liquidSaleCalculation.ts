@@ -24,6 +24,23 @@ export const formatLiquidSaleComposition = (breathType: LiquidBreath, eventQuant
 
 const blankQuantities = (): Record<LiquidSaleKind, number> => ({ mtl_event: 0, mtl_basic: 0, dtl_event: 0, dtl_basic: 0 });
 
+export const getLiquidCouponValidationError = (
+  inputs: LiquidSaleInput[],
+  coupon?: LiquidCouponSelection,
+) => {
+  if (!coupon) return "";
+  const targetKind = `${coupon.breathType}_${coupon.saleKind}`;
+  const targetQuantity = inputs.reduce(
+    (sum, input) =>
+      input.liquidSaleKind === targetKind
+        ? sum + Math.max(0, input.quantity)
+        : sum,
+    0,
+  );
+  if (targetQuantity >= coupon.quantity) return "";
+  return `${coupon.breathType === "mtl" ? "입호흡" : "폐호흡"} · ${coupon.saleKind === "event" ? "이벤트" : "기본"} 액상 수량이 쿠폰 사용 수량보다 적습니다.`;
+};
+
 export const calculateLiquidSale = (inputs: LiquidSaleInput[], rules: LiquidSalePriceRule[], extraPrices: LiquidSaleExtraBottlePrice[], coupon?: LiquidCouponSelection): LiquidSaleCalculation => {
   const quantities = blankQuantities();
   for (const input of inputs) {
@@ -31,7 +48,8 @@ export const calculateLiquidSale = (inputs: LiquidSaleInput[], rules: LiquidSale
   }
   if (coupon) {
     const key = `${coupon.breathType}_${coupon.saleKind}` as LiquidSaleKind;
-    if (quantities[key] < coupon.quantity) throw new Error(`${coupon.breathType === "mtl" ? "입호흡" : "폐호흡"} · ${coupon.saleKind === "event" ? "이벤트" : "기본"} 액상 수량이 쿠폰 사용 수량보다 적습니다.`);
+    const couponValidationError = getLiquidCouponValidationError(inputs, coupon);
+    if (couponValidationError) throw new Error(couponValidationError);
     quantities[key] -= coupon.quantity;
   }
   const appliedRules: LiquidSaleAppliedRule[] = [];

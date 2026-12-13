@@ -41,6 +41,22 @@ test("예약 확정도 쿠폰 사용을 원자적으로 처리한다", async () 
   assert.match(sql, /v_coupon_jsonb := \(coalesce\(target_log\.jsonb, '\{\}'::jsonb\) - 'clientRequestId'\)/i);
 });
 
+test("쿠폰 사용 출고는 DB에서도 대상 액상 수량을 검증한다", async () => {
+  const sql = await readFile(
+    new URL(
+      "../supabase/migrations/20261213030000_guard_coupon_liquid_quantity.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+  assert.match(sql, /create trigger guard_coupon_liquid_quantity_trigger[\s\S]*?before insert or update of jsonb on public\.logs/i);
+  assert.match(sql, /item->>'liquidSaleKind' = target_liquid_sale_kind/i);
+  assert.match(sql, /coalesce\(item->>'outboundRuleType', 'standard'\) = 'standard'/i);
+  assert.match(sql, /COUPON_LIQUID_QUANTITY_MISMATCH/i);
+  assert.match(sql, /tg_op = 'UPDATE'[\s\S]*?old\.jsonb->'couponUse' is not distinct from new\.jsonb->'couponUse'/i);
+});
+
 test("쿠폰 이력에는 판매 금액·결제수단·품목을 복제하지 않는다", async () => {
   const sql = await readFile(couponHistoryMigrationPath, "utf8");
 
