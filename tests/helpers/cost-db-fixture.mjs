@@ -68,6 +68,7 @@ export async function initializeCostTestDb(db) {
     "20260911000000_allow_zero_cost_store_product_as_inbound",
     "20260912000000_default_missing_store_product_as_cost_to_zero",
     "20261130020000_resolve_renamed_inventory_cost_layers",
+    "20261213010000_sync_received_purchase_item_identity",
   ])
     await db.exec(await sqlFile(file));
   await db.exec(`
