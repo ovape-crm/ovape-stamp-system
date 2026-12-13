@@ -52,3 +52,18 @@ test("품목 ID가 생략된 새 원가층도 현재 품목 ID를 기록한다",
     await db.exec("rollback");
   }
 });
+
+test("부족한 FIFO 원가층은 품목명과 부족 수량으로 안내한다", async () => {
+  await db.exec("begin");
+  try {
+    await query("insert into items(id,item_name) values(3,'원가층 부족 품목')");
+    await assert.rejects(
+      query(
+        "select allocate_inventory_cost_fifo('sale_out','2026-11-02',3,'원가층 부족 품목',1,'stamp_log','901','0','sale_cogs','{}')",
+      ),
+      /원가층 부족 품목 품목의 원가층이 1개 부족합니다/,
+    );
+  } finally {
+    await db.exec("rollback");
+  }
+});

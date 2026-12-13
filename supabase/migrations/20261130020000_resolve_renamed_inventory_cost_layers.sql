@@ -66,7 +66,9 @@ begin
     v_left:=v_left-v_take;
   end loop;
 
-  if v_left>0 then raise exception 'COST_LAYER_QUANTITY_MISSING:%',v_left; end if;
+  if v_left>0 then
+    raise exception '% 품목의 원가층이 %개 부족합니다.', btrim(p_item_name), v_left;
+  end if;
   update public.inventory_cost_events set total_cost=case when v_pending then null else v_total::integer end where id=e.id;
   return e.id;
 end $$;
