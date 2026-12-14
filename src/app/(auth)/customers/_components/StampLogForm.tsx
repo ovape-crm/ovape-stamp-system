@@ -611,7 +611,12 @@ export default function StampLogForm({
     ? { breathType: couponBreathType === BreathTypeEnum.MTL.value ? "mtl" as const : "dtl" as const, saleKind: couponSaleKind, quantity: couponUseQuantity }
     : undefined;
   let liquidSaleCalculation: ReturnType<typeof calculateLiquidSale> | undefined;
-  let liquidSaleError = getLiquidCouponValidationError(automaticLiquidLines, liquidCoupon);
+  // 쿠폰 사용을 선택한 직후에는 아직 출고 품목을 고르는 단계다. 품목이 없는
+  // 상태까지 쿠폰 대상 액상 부족으로 판단하면, 쿠폰이 실제 적용되기 전부터
+  // 잘못된 부족 안내가 노출된다.
+  let liquidSaleError = isLiquidAutoSaleEligible
+    ? getLiquidCouponValidationError(automaticLiquidLines, liquidCoupon)
+    : "";
   if (!liquidSaleError && isLiquidAutoSaleEligible && !liquidRulesQuery.isPending && !liquidExtraPricesQuery.isPending) {
     try { liquidSaleCalculation = calculateLiquidSale(automaticLiquidLines, liquidRulesQuery.data ?? [], liquidExtraPricesQuery.data ?? [], liquidCoupon); }
     catch (error) { liquidSaleError = error instanceof Error ? error.message : "액상 판매금액을 계산하지 못했습니다."; }
