@@ -49,6 +49,7 @@ const CustomersDetailStampsHistories = ({
   isReservation = false,
   showCopyButton = true,
   onConfirmReservation,
+  highlightedLogId,
 }: {
   targetUser: {
     id: string;
@@ -75,6 +76,7 @@ const CustomersDetailStampsHistories = ({
   /** 통합 이력은 이후 마스터 전용 기능을 넣을 자리를 남긴다. */
   showCopyButton?: boolean;
   onConfirmReservation?: (logId: string) => Promise<void>;
+  highlightedLogId?: string | null;
 }) => {
   const { open, close } = useModal();
   const queryClient = useQueryClient();
@@ -475,8 +477,8 @@ const CustomersDetailStampsHistories = ({
 
               {/* 해당 날짜의 로그들 */}
               {logsOfDate.map((log) => (
+                <div key={log.id} id={`history-${log.id}`} className={String(log.id) === highlightedLogId ? "rounded-lg ring-2 ring-brand-400" : undefined}>
                 <StampHistoryItem
-                  key={log.id}
                   log={{ ...log, customers: targetUser } as LogsResType}
                   onEdit={() => handleEdit(log)}
                   isAdmin={isAdmin}
@@ -488,6 +490,7 @@ const CustomersDetailStampsHistories = ({
                   onRefund={!isReservation && Array.isArray(log.jsonb?.items) && log.jsonb.items.length > 0 && Number(log.jsonb?.totalAmount ?? 0) > 0 ? () => openRefundModal(log) : undefined}
                   showCustomerInfo={false}
                 />
+                </div>
               ))}
             </div>
           );

@@ -116,6 +116,7 @@ These are product-wide UI rules. Apply them to all new UI and keep them consiste
 ## Gear icon
 
 - For every newly added gear/settings control, reuse the exact gear icon design already used by the tab-order management control. Do not substitute a different gear glyph, emoji, or one-off icon treatment.
+- 앞으로 탭의 톱니바퀴 설정 기능을 추가할 때는 공통 `ManagedTabs` 구성요소를 재사용해 탭 순서·표시 설정과 저장·취소 동작을 통일한다.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

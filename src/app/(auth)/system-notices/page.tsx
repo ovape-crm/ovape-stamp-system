@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import Button from '@/app/_components/Button';
+import ManagedTabs from '@/app/_components/ManagedTabs';
 import Loading from '@/app/_components/Loading';
 import TaggedContent from '@/app/_components/TaggedContent';
 import { showConfirmDialog } from '@/app/_components/AppDialog';
@@ -146,9 +147,7 @@ export default function SystemNoticesPage() {
 
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-      <div className="flex w-full gap-1 rounded-xl border border-gray-200 bg-gray-50/70 p-1 sm:w-fit">
-        {([['manage', '공지 관리'], ['history', '공지 내역'], ['repeat', '공지 반복 발송']] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setTab(value)} className={`cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold transition ${tab === value ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-600 hover:bg-white/70'}`}>{label}</button>)}
-      </div>
+      <ManagedTabs tabs={[{ value: 'manage', label: '공지 관리' }, { value: 'history', label: '공지 내역' }, { value: 'repeat', label: '공지 반복 발송' }]} active={tab} onSelect={(value) => setTab(value as 'manage' | 'history' | 'repeat')} orderKey="system-notices-tab-order" hiddenKey="system-notices-hidden-tabs" canManage ariaLabel="공지 메뉴" />
 
       {tab === 'repeat' && schedules.some((schedule) => schedule.last_error) && <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">반복 발송 실패 건이 있습니다. 등록된 반복 발송 목록에서 사유를 확인하세요.</p>}
 

@@ -311,12 +311,16 @@ export default function StampLogForm({
       );
     }
   }, [maxCouponUseQuantity, isEditMode]);
-  const [paymentMode, setPaymentMode] = useState<"single" | "split" | "remark">(
+  const [paymentMode, setPaymentMode] = useState<"single" | "split" | "remark" | "">(
     initialValue?.logMeta?.payments?.length
       ? "split"
       : initialValue?.paymentType === PaymentTypeEnum.SHIPMENT_REMARK.value
         ? "remark"
-        : "single",
+        : initialValue?.paymentType
+          ? "single"
+        : !isEditMode && customerMode === "normal" && layout === "split" && step
+          ? ""
+          : "single",
   );
   const [splitPayments, setSplitPayments] = useState<
     Array<{
@@ -338,7 +342,9 @@ export default function StampLogForm({
   const [parcelCarrier, setParcelCarrier] = useState(
     initialValue?.logMeta?.parcelCarrier ?? "",
   );
-  const [hasConfirmedStore, setHasConfirmedStore] = useState(true);
+  const [hasConfirmedStore, setHasConfirmedStore] = useState(
+    isEditMode || customerMode !== "normal" || layout !== "split" || !step || Boolean(initialValue),
+  );
   const [hasConfirmedDeliveryMethod, setHasConfirmedDeliveryMethod] = useState(
     Boolean(initialValue) || hideRemoteDeliveryMethods,
   );
@@ -750,7 +756,7 @@ export default function StampLogForm({
       ? true
       : paymentMode === "split"
         ? hasSelectedSplitPayments
-        : paymentType !== "";
+        : paymentMode === "single" && paymentType !== "";
   const selectedPaymentTypes =
     paymentMode === "split"
       ? splitPayments.map((payment) => payment.paymentType)
@@ -1732,6 +1738,10 @@ export default function StampLogForm({
             }
             className="rounded-lg"
             onClick={() => {
+              if (storeName !== option.value) {
+                setPaymentType("");
+                setSplitPayments([]);
+              }
               setStoreName(option.value);
               setHasConfirmedStore(true);
             }}
@@ -1801,6 +1811,7 @@ export default function StampLogForm({
                     key={option.value}
                     type="button"
                     size="sm"
+                    disabled={!paymentMode}
                     variant={selected ? "primary" : "gray"}
                     onClick={() => {
                       if (paymentMode === "single") {
@@ -3582,18 +3593,22 @@ export default function StampLogForm({
                 </div>
               ) : (
                 <>
-                  {hasConfirmedStore && !hideRemoteDeliveryMethods && (
-                    <div ref={stepOneDeliveryRef} className="scroll-mb-16">
+                  {!hideRemoteDeliveryMethods && (customerMode === "normal" && !isEditMode ? (
+                    <div ref={stepOneDeliveryRef} className="scroll-mb-16"><fieldset disabled={!hasConfirmedStore} className="disabled:opacity-50">
                       {stepOneDeliveryField}
-                    </div>
-                  )}
-                  {hasConfirmedStore &&
+                    </fieldset></div>
+                  ) : hasConfirmedStore && <div ref={stepOneDeliveryRef} className="scroll-mb-16">{stepOneDeliveryField}</div>)}
+                  {customerMode === "normal" && !isEditMode ? (
+                    <div ref={stepOnePaymentRef} className="scroll-mb-16"><fieldset disabled={!hasConfirmedStore || !hasConfirmedDeliveryMethod || !hasValidDeliveryInfo} className="disabled:opacity-50">
+                      {stepOnePaymentField}
+                    </fieldset></div>
+                  ) : hasConfirmedStore &&
                     hasConfirmedDeliveryMethod &&
                     hasValidDeliveryInfo && (
                       <div ref={stepOnePaymentRef} className="scroll-mb-16">
                         {stepOnePaymentField}
                       </div>
-                    )}
+                  )}
                   {hasValidPayment && stepOneAfterPaymentSlot && (
                       <div
                         ref={stepOneAfterPaymentRef}
@@ -3602,7 +3617,11 @@ export default function StampLogForm({
                         {stepOneAfterPaymentSlot}
                       </div>
                     )}
-                  {hasConfirmedStore &&
+                  {customerMode === "normal" && !isEditMode && stepOneReservationField ? (
+                    <div ref={stepOneReservationRef} className="scroll-mb-16"><fieldset disabled={!hasConfirmedStore || !hasConfirmedDeliveryMethod || !hasValidDeliveryInfo || !hasValidPayment} className="disabled:opacity-50">
+                      {stepOneReservationField}
+                    </fieldset></div>
+                  ) : hasConfirmedStore &&
                     hasConfirmedDeliveryMethod &&
                     hasValidDeliveryInfo &&
                     hasValidPayment && stepOneReservationField && (
@@ -3610,7 +3629,11 @@ export default function StampLogForm({
                         {stepOneReservationField}
                       </div>
                     )}
-                  {hasConfirmedStore &&
+                  {customerMode === "normal" && !isEditMode && showStampAccrual ? (
+                    <div ref={stepOneStampRef} className="scroll-mb-16"><fieldset disabled={!hasConfirmedStore || !hasConfirmedDeliveryMethod || !hasValidDeliveryInfo || !hasValidPayment || !hasSelectedShipmentTiming} className="disabled:opacity-50">
+                      {stepOneStampField}
+                    </fieldset></div>
+                  ) : hasConfirmedStore &&
                     hasConfirmedDeliveryMethod &&
                     hasValidDeliveryInfo &&
                     hasValidPayment && hasSelectedShipmentTiming &&

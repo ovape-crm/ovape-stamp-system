@@ -34,6 +34,7 @@ import {
   ExistingCustomerMatch,
   findCustomersByNameAndPhoneLastDigits,
 } from "@/app/_domains/_customer/_services/customerService";
+import RegularCustomerOutboundCheck from "./RegularCustomerOutboundCheck";
 
 const formatAmount = (value: number) => value.toLocaleString("ko-KR");
 
@@ -336,11 +337,10 @@ export default function StampConfirmModal({
   );
   const [isTransferPaymentSelected, setIsTransferPaymentSelected] =
     useState(false);
-  const [hasAcknowledgedCustomerNote, setHasAcknowledgedCustomerNote] =
-    useState(false);
   const [hasConfirmedXCustomer, setHasConfirmedXCustomer] = useState(false);
   const [pendingCustomer, setPendingCustomer] =
     useState<ExistingCustomerMatch | null>(null);
+  const [customerToConfirm, setCustomerToConfirm] = useState<{ customer: ExistingCustomerMatch; addStamp: boolean } | null>(null);
   const [
     shouldAddStampForSelectedCustomer,
     setShouldAddStampForSelectedCustomer,
@@ -567,14 +567,6 @@ export default function StampConfirmModal({
     mode,
     stampLog,
   ]);
-  const customerNote = (selectedCustomer?.note ?? target.note)?.trim() ?? "";
-  const requiresCustomerNoteAcknowledgement =
-    mode === "add" &&
-    customerMode === "normal" &&
-    addStep === 2 &&
-    Boolean(customerNote) &&
-    !hasAcknowledgedCustomerNote;
-
 
   // 품목·금액과 최종 확인은 좌우 2단으로 보여줘야 해서 모달을 더 넓게
   useEffect(() => {
@@ -698,9 +690,13 @@ export default function StampConfirmModal({
           toast.error("예약 날짜를 7/19 형식으로 입력해 주세요.");
           return;
         }
+        const today = new Date();
+        const savedReservationDate = mode === "add"
+          ? `${today.getMonth() + 1}/${today.getDate()}`
+          : reservationDate.trim();
         const reservationTag =
-          isReservation && reservationDate.trim()
-            ? `${reservationDate.trim()} 예약주문`
+          isReservation && savedReservationDate
+            ? `${savedReservationDate} 예약주문`
             : "";
         const discountTag = stampLog.logMeta.discount
           ? `${stampLog.logMeta.discount.name}${stampLog.logMeta.discount.amount}`
@@ -743,7 +739,7 @@ export default function StampConfirmModal({
         const nextLogMeta = {
           ...stampLog.logMeta,
           ...(mode === "add" ? { clientRequestId: requestIdRef.current } : {}),
-          reservationDate: reservationTag ? reservationDate.trim() : undefined,
+          reservationDate: reservationTag ? savedReservationDate : undefined,
         };
         const submittedAmount = shouldAccrueStamp ? stampLog.amount : 0;
         if (mode === "edit") {
@@ -788,9 +784,7 @@ export default function StampConfirmModal({
   const reservationToggle = (
     <div className="h-full">
       <div
-        className={`grid items-center gap-[10px] ${
-          isReservation ? "grid-cols-3" : "grid-cols-2"
-        }`}
+        className={`grid items-center gap-[10px] ${mode === "edit" && isReservation ? "grid-cols-3" : "grid-cols-2"}`}
       >
         <Button
           type="button"
@@ -809,20 +803,24 @@ export default function StampConfirmModal({
           size="sm"
           variant={isReservation ? "primary" : "gray"}
           className="h-10 w-full rounded-lg py-0 sm:py-0"
-          onClick={() => setShipmentTiming("reservation")}
+          onClick={() => {
+            setShipmentTiming("reservation");
+            if (!reservationDate) {
+              const today = new Date();
+              setReservationDate(`${today.getMonth() + 1}/${today.getDate()}`);
+            }
+          }}
         >
           예약 출고
         </Button>
-        {isReservation && (
+        {mode === "edit" && isReservation && (
           <input
             type="text"
             inputMode="numeric"
             value={reservationDate}
             onChange={(event) => {
               const value = event.target.value;
-              if (/^[0-9/]*$/.test(value) && value.length <= 5) {
-                setReservationDate(value);
-              }
+              if (/^[0-9/]*$/.test(value) && value.length <= 5) setReservationDate(value);
             }}
             placeholder="ex) 7/19"
             aria-label="예약 출고 날짜"
@@ -1066,11 +1064,7 @@ export default function StampConfirmModal({
           </div>
         )}
 
-      <div
-        className={
-          requiresCustomerNoteAcknowledgement ? "hidden" : "contents"
-        }
-      >
+      <div className="contents">
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pr-1">
         <StampLogForm
           key={`stamp-log-form-${stampLogFormRevision}`}
@@ -1729,7 +1723,8 @@ export default function StampConfirmModal({
           )}
           {addStep < 3 ? (
             addStep === 1 &&
-            !formValidity.hasCompletedBasicSequence &&
+            (!formValidity.hasCompletedBasicSequence ||
+              (effectiveFormCustomerMode === "normal" && !hasSelectedShipmentTiming)) &&
             mode !== "edit" ? null : (
               <Button
                 data-manual-key="outbound-modal-next-step"
@@ -1744,7 +1739,7 @@ export default function StampConfirmModal({
                       (usesStandardSalesFlow &&
                         effectiveFormCustomerMode !== "x" &&
                         !hasSelectedShipmentTiming)
-                    : !formValidity.hasItems ||
+                    : !stampLog || !formValidity.hasPaymentType || !formValidity.hasItems ||
                       !formValidity.hasValidCouponSelection ||
                       !hasValidSplitPaymentAmounts ||
                       (requiresXCustomerInfo &&
@@ -1912,30 +1907,15 @@ export default function StampConfirmModal({
         </div>
         </div>
       </div>
-      {requiresCustomerNoteAcknowledgement && (
-        <div className="mx-auto mt-2 flex min-h-[265px] w-full max-w-3xl flex-1 flex-col items-center justify-center rounded-xl border border-rose-200 bg-rose-50/70 p-6 text-center sm:p-10">
-          <span className="mb-5 inline-flex h-14 w-14 items-center justify-center rounded-full bg-rose-100 text-3xl font-bold text-rose-600">
-            !
-          </span>
-          <h3 className="text-2xl font-bold text-gray-900">
-            고객 특이사항을 확인해 주세요
-          </h3>
-          <TaggedContent
-            content={customerNote}
-            className="mt-5 w-full max-w-none break-words rounded-lg border border-rose-200 bg-white px-6 py-4 text-left text-lg leading-7 text-gray-800"
-          />
-          <Button
-            type="button"
-            size="lg"
-            className="mt-7"
-            onClick={() => setHasAcknowledgedCustomerNote(true)}
-          >
-            ✓ 확인했습니다
-          </Button>
+      {customerToConfirm && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center rounded-xl bg-white p-4">
+          <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
+            <RegularCustomerOutboundCheck name={customerToConfirm.customer.name} phone={customerToConfirm.customer.phone} note={customerToConfirm.customer.note} onCancel={() => { setPendingCustomer(customerToConfirm.customer); setCustomerToConfirm(null); }} onConfirm={() => { applySelectedCustomer(customerToConfirm.customer, customerToConfirm.addStamp); setCustomerToConfirm(null); }} />
+          </div>
         </div>
       )}
       {pendingCustomer && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center rounded-xl bg-gray-900/25 p-4">
+        <div className="absolute inset-0 z-50 flex items-center justify-center rounded-xl bg-white p-4">
           <div className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-5 shadow-xl">
             <h3 className="text-base font-semibold text-gray-900">
               {pendingCustomer.is_stamp_eligible === false
@@ -1966,7 +1946,8 @@ export default function StampConfirmModal({
                 variant="tertiary"
                 className="flex w-full items-center justify-center text-center"
                 onClick={() => {
-                  applySelectedCustomer(pendingCustomer, false);
+                  setCustomerToConfirm({ customer: pendingCustomer, addStamp: false });
+                  setPendingCustomer(null);
                 }}
               >
                 변경/미적립
@@ -1976,7 +1957,8 @@ export default function StampConfirmModal({
                   type="button"
                   className="flex w-full items-center justify-center text-center"
                   onClick={() => {
-                    applySelectedCustomer(pendingCustomer, true);
+                    setCustomerToConfirm({ customer: pendingCustomer, addStamp: true });
+                    setPendingCustomer(null);
                   }}
                 >
                   변경/적립

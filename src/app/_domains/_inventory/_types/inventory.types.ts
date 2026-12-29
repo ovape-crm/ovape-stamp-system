@@ -39,6 +39,8 @@ export type InventoryMovement = {
   created_at: string;
   counterparty_name?: string | null;
   counterparty_id?: string | null;
+  counterparty_phone?: string | null;
+  outbound_log_status?: "available" | "missing" | "unknown";
   purchase_order_id?: string | null;
   inventory_action?:
     | "out"

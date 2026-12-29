@@ -708,6 +708,7 @@ export type InventoryMovementQuery = {
   offset?: number;
   includeUnitPrices?: boolean;
   exactItemName?: string;
+  exactItemNames?: string[];
 };
 
 export type InventoryMovementSummaryRow = {
@@ -837,7 +838,8 @@ export const getInventoryMovements = async (
       .order("id", { ascending: false });
     if (options.startDate) query = query.gte("created_at", `${options.startDate}T00:00:00+09:00`);
     if (options.endDate) query = query.lte("created_at", `${options.endDate}T23:59:59.999+09:00`);
-    if (options.exactItemName) query = query.eq("item_name", options.exactItemName);
+    if (options.exactItemNames?.length) query = query.in("item_name", options.exactItemNames);
+    else if (options.exactItemName) query = query.eq("item_name", options.exactItemName);
     else if (options.itemName?.trim()) query = query.ilike("item_name", `%${options.itemName.trim()}%`);
     if (options.referenceId?.trim()) query = query.eq("reference_id", options.referenceId.trim());
     if (options.movementGroup === "out") query = query.lt("quantity_delta", 0);
@@ -893,7 +895,7 @@ export const getInventoryMovements = async (
     outboundLogIds.length
       ? supabase
           .from("logs")
-          .select("id, customer_id, jsonb, customers(name)")
+          .select("id, customer_id, jsonb, customers(name, phone)")
           .in("id", outboundLogIds)
       : Promise.resolve({ data: [], error: null }),
     purchaseReceiptIds.length
@@ -909,6 +911,8 @@ export const getInventoryMovements = async (
   // 연결 정보가 없는 예전 이력도 계속 표시될 수 있도록 이름 조회 실패는
   // 전체 이력 조회 실패로 처리하지 않고 기존 메모를 대체 정보로 사용한다.
   const outboundNames = new Map<string, string>();
+  const foundOutboundLogIds = new Set<string>();
+  const outboundPhones = new Map<string, string>();
   const outboundCustomerIds = new Map<string, string>();
   const outboundItemDetails = new Map<
     string,
@@ -916,10 +920,12 @@ export const getInventoryMovements = async (
   >();
   if (!outboundResult.error) {
     for (const row of outboundResult.data ?? []) {
+      foundOutboundLogIds.add(String(row.id));
       const customers = Array.isArray(row.customers)
         ? row.customers[0]
         : row.customers;
       if (customers?.name) outboundNames.set(String(row.id), customers.name);
+      if (customers?.phone) outboundPhones.set(String(row.id), customers.phone);
       if (row.customer_id) {
         outboundCustomerIds.set(String(row.id), String(row.customer_id));
       }
@@ -1000,6 +1006,12 @@ export const getInventoryMovements = async (
             movement.counterparty_id ??
             null)
           : null,
+      counterparty_phone: movement.reference_type === "outbound_log"
+        ? outboundPhones.get(movement.reference_id ?? "") ?? null
+        : null,
+      outbound_log_status: movement.reference_type === "outbound_log"
+        ? outboundResult.error ? "unknown" : foundOutboundLogIds.has(movement.reference_id ?? "") ? "available" : "missing"
+        : undefined,
       purchase_order_id: [
         "purchase_receipt",
         "purchase_receipt_reversal",

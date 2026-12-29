@@ -1,4 +1,5 @@
 "use client";
+import ManagedTabs from "@/app/_components/ManagedTabs";
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -102,14 +103,6 @@ export default function CashManagementPage() {
     }
     setActiveTab(match);
   }, [isAdmin, isReportsPage, isUserLoading, pathname, router]);
-  const [tabOrder, setTabOrder] = useState<CashManagementTab[]>([
-    "save",
-    "history",
-    "report",
-    "reportLookup",
-    "checklist",
-  ]);
-  const [editingTabOrder, setEditingTabOrder] = useState(false);
   const [businessDate, setBusinessDate] = useState(getTodayInKorea);
   const [openingCash, setOpeningCash] = useState(0);
   const [cashIn, setCashIn] = useState(0);
@@ -132,52 +125,6 @@ export default function CashManagementPage() {
   const [reportEndDate, setReportEndDate] = useState("");
   const [selectedReportId, setSelectedReportId] = useState("");
   const [reportEditRequestKey, setReportEditRequestKey] = useState(0);
-
-  useEffect(() => {
-    const saved = window.localStorage.getItem("cash-management-tab-order");
-    if (!saved) return;
-    try {
-      const parsed = JSON.parse(saved) as CashManagementTab[];
-      const knownTabs: CashManagementTab[] = [
-        "save",
-        "history",
-        "report",
-        "reportLookup",
-        "checklist",
-      ];
-      const normalized = parsed.filter((tab) => knownTabs.includes(tab));
-      knownTabs.forEach((tab) => {
-        if (!normalized.includes(tab)) normalized.push(tab);
-      });
-      setTabOrder(normalized);
-    } catch {
-      window.localStorage.removeItem("cash-management-tab-order");
-    }
-  }, []);
-
-  const moveTab = (index: number, direction: -1 | 1) => {
-    setTabOrder((current) => {
-      const visibleTabs = current.filter((tab) =>
-        isReportsPage
-          ? tab !== "save" &&
-            tab !== "history" &&
-            (isAdmin || (tab !== "reportLookup" && tab !== "checklist"))
-          : tab === "save" || tab === "history",
-      );
-      const currentTab = current[index];
-      const visibleIndex = visibleTabs.indexOf(currentTab);
-      const targetTab = visibleTabs[visibleIndex + direction];
-      if (!targetTab) return current;
-      const target = current.indexOf(targetTab);
-      const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
-      window.localStorage.setItem(
-        "cash-management-tab-order",
-        JSON.stringify(next),
-      );
-      return next;
-    });
-  };
 
   const historyDateRange =
     historyViewMode === "month"
@@ -427,119 +374,7 @@ export default function CashManagementPage() {
   return (
     <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
       <StaffOpeningProgressBanner />
-      <div className="flex items-end justify-between border-b border-gray-200">
-        <div
-          className="flex min-w-0 overflow-x-auto"
-          role="tablist"
-          aria-label="시재 관리 메뉴"
-        >
-          {tabOrder.map((tab, index) => {
-            if (
-              (isReportsPage && (tab === "save" || tab === "history")) ||
-              (!isReportsPage &&
-                (tab === "report" ||
-                  tab === "reportLookup" ||
-                  tab === "checklist"))
-            ) {
-              return null;
-            }
-            if (!isAdmin && (tab === "reportLookup" || tab === "checklist")) {
-              return null;
-            }
-            const label =
-              tab === "save"
-                ? "시재 저장"
-                : tab === "history"
-                  ? "시재 이력"
-                  : tab === "report"
-                    ? "마감보고서"
-                    : tab === "reportLookup"
-                      ? "보고서 조회"
-                      : "체크리스트 관리";
-            return (
-              <div key={tab} className="flex shrink-0 items-center">
-                {editingTabOrder && (
-                  <button
-                    type="button"
-                    onClick={() => moveTab(index, -1)}
-                    disabled={index === 0}
-                    className="h-7 w-6 cursor-pointer text-xs text-gray-400 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-20"
-                    aria-label={`${label} 왼쪽으로 이동`}
-                  >
-                    ←
-                  </button>
-                )}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === tab}
-                  onClick={() => {
-                    if (
-                      activeTab === "reportLookup" &&
-                      tab !== "reportLookup"
-                    ) {
-                      setReportViewMode("range");
-                      setReportStartDate("");
-                      setReportEndDate("");
-                      setSelectedReportId("");
-                    }
-                    if (tab === "report") {
-                      setBusinessDate(today);
-                    }
-                    router.push(cashTabPath[tab]);
-                  }}
-                  className={`cursor-pointer border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${
-                    activeTab === tab
-                      ? "border-brand-500 text-brand-700"
-                      : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700"
-                  }`}
-                >
-                  {label}
-                </button>
-                {editingTabOrder && (
-                  <button
-                    type="button"
-                    onClick={() => moveTab(index, 1)}
-                    disabled={index === tabOrder.length - 1}
-                    className="h-7 w-6 cursor-pointer text-xs text-gray-400 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-20"
-                    aria-label={`${label} 오른쪽으로 이동`}
-                  >
-                    →
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={() => setEditingTabOrder((current) => !current)}
-            className={`mb-2 ml-3 flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border bg-white transition ${
-              editingTabOrder
-                ? "border-brand-300 text-brand-700 shadow-sm"
-                : "border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-brand-700"
-            }`}
-            aria-label={editingTabOrder ? "탭 순서 변경 완료" : "탭 순서 변경"}
-            title={editingTabOrder ? "탭 순서 변경 완료" : "탭 순서 변경"}
-          >
-            <svg
-              className="h-4 w-4"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.8}
-                d="M12 15.25A3.25 3.25 0 1 0 12 8.75a3.25 3.25 0 0 0 0 6.5Zm7.25-3.25c0-.48-.05-.95-.14-1.4l2.02-1.57-2-3.46-2.48 1a7.4 7.4 0 0 0-2.42-1.4L13.88 2.5h-4l-.35 2.67a7.4 7.4 0 0 0-2.42 1.4l-2.48-1-2 3.46 2.02 1.57a7.18 7.18 0 0 0 0 2.8l-2.02 1.57 2 3.46 2.48-1a7.4 7.4 0 0 0 2.42 1.4l.35 2.67h4l.35-2.67a7.4 7.4 0 0 0 2.42-1.4l2.48 1 2-3.46-2.02-1.57c.09-.45.14-.92.14-1.4Z"
-              />
-            </svg>
-          </button>
-        )}
-      </div>
+      <ManagedTabs tabs={isReportsPage ? [{ value: "report", label: "마감보고서" }, ...(isAdmin ? [{ value: "reportLookup", label: "보고서 조회" }, { value: "checklist", label: "체크리스트 관리" }] : [])] : [{ value: "save", label: "시재 저장" }, { value: "history", label: "시재 이력" }]} active={activeTab} onSelect={(value) => { const tab = value as CashManagementTab; if (activeTab === "reportLookup" && tab !== "reportLookup") { setReportViewMode("range"); setReportStartDate(""); setReportEndDate(""); setSelectedReportId(""); } if (tab === "report") setBusinessDate(today); router.push(cashTabPath[tab]); }} orderKey="cash-management-tab-order" hiddenKey={isReportsPage ? "reports-hidden-tabs" : "cash-management-hidden-tabs"} canManage={isAdmin} ariaLabel={isReportsPage ? "보고서 메뉴" : "시재 관리 메뉴"} />
 
       {activeTab === "save" && (
         <>
