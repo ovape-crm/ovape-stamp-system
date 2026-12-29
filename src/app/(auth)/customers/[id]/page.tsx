@@ -4,6 +4,8 @@ import { useParams, usePathname, useRouter, useSearchParams } from "next/navigat
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCustomer } from "@/app/_domains/_customer/_hooks/useCustomer";
 import { useLogsByCustomerId } from "@/app/_domains/_log/_hooks/useLogsByCustomerId";
+import { getCustomerLogById, getLogsByCustomer } from "@/app/_domains/_log/_services/logService";
+import type { CustomersLogsResType } from "@/app/_domains/_log/_types/log.types";
 import NotFoundView from "@/app/_components/NotFoundView";
 import CustomerInfo from "./_components/CustomerInfo";
 import StampSection from "./_components/StampSection";
@@ -113,6 +115,34 @@ export default function CustomerDetailPage() {
     removeItem: removeLog,
     updateItem: updateLog,
   } = useLogsByCustomerId(customerId, PAGE_SIZE, logCategory);
+
+  const historyLogId = searchParams.get("historyLogId");
+  const searchAllIntegrated = !isAfterServiceTab &&
+    logCategory === LogCategoryEnum.STAMP.value && Boolean(historySearch.trim());
+  const loadFullIntegrated = !isAfterServiceTab && logCategory === LogCategoryEnum.STAMP.value && (searchAllIntegrated || Boolean(historyLogId));
+  const allIntegratedLogs = useQuery({
+    queryKey: [...logKeys.byCustomer(customerId, LogCategoryEnum.STAMP.value), "search-all"],
+    enabled: Boolean(customerId) && loadFullIntegrated,
+    queryFn: async () => {
+      const pageSize = 500;
+      const result: CustomersLogsResType = [];
+      for (let offset = 0; ; offset += pageSize) {
+        const page = await getLogsByCustomer(LogCategoryEnum.STAMP.value, customerId, pageSize, offset);
+        result.push(...page);
+        if (page.length < pageSize) return result;
+      }
+    },
+  });
+  const linkedHistory = useQuery({
+    queryKey: [...logKeys.byCustomer(customerId, LogCategoryEnum.STAMP.value), "linked", historyLogId],
+    queryFn: () => getCustomerLogById(customerId, historyLogId!),
+    enabled: Boolean(customerId && historyLogId) && !isAfterServiceTab && logCategory === LogCategoryEnum.STAMP.value,
+  });
+  useEffect(() => {
+    if (!customer || !historyLogId || !linkedHistory.data || !allIntegratedLogs.data || allIntegratedLogs.isFetching || historySearch.trim() || isAfterServiceTab || logCategory !== LogCategoryEnum.STAMP.value) return;
+    const frame = requestAnimationFrame(() => document.getElementById(`history-${historyLogId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    return () => cancelAnimationFrame(frame);
+  }, [customer, historyLogId, linkedHistory.data, allIntegratedLogs.data, allIntegratedLogs.isFetching, historySearch, isAfterServiceTab, logCategory]);
 
   // const {
   //   logs: remarkLogs,
@@ -271,8 +301,9 @@ export default function CustomerDetailPage() {
   const historySearchTerms = normalizedHistorySearch
     .split(/\s+/)
     .filter(Boolean);
+  const searchSourceLogs = loadFullIntegrated ? allIntegratedLogs.data ?? [] : logs;
   const filteredLogs = normalizedHistorySearch
-    ? logs.filter((log) => {
+    ? searchSourceLogs.filter((log) => {
         const searchableContent = [
           log.action,
           log.note,
@@ -287,7 +318,7 @@ export default function CustomerDetailPage() {
           searchableContent.includes(term),
         );
       })
-    : logs;
+    : searchSourceLogs;
   if (
     (customer.name.trim() === "재고조정" && user?.oss_role !== "master") ||
     (customer.name.trim() === "매장제품 A/S" &&
@@ -524,6 +555,8 @@ export default function CustomerDetailPage() {
           {isAfterServiceTab ? (
             <CustomerAfterServices customerId={customerId} />
           ) : <div className="space-y-2.5">
+            {historyLogId && logCategory === LogCategoryEnum.STAMP.value && linkedHistory.isSuccess && !linkedHistory.data && <p className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm text-gray-600">요청한 출고 이력을 찾을 수 없습니다.</p>}
+            {historyLogId && logCategory === LogCategoryEnum.STAMP.value && linkedHistory.isError && <p className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm text-gray-600">요청한 출고 이력을 불러오지 못했습니다.</p>}
             {(logCategory === LogCategoryEnum.STAMP.value ||
               logCategory === LogCategoryEnum.RESERVATION.value) && (
               <CustomersDetailStampsHistories
@@ -539,13 +572,20 @@ export default function CustomerDetailPage() {
                   note: customer.note,
                 }}
                 logs={filteredLogs}
-                isLoading={logsLoading}
-                error={logsError}
+                highlightedLogId={logCategory === LogCategoryEnum.STAMP.value ? historyLogId : null}
+                isLoading={loadFullIntegrated ? allIntegratedLogs.isFetching : logsLoading}
+                error={loadFullIntegrated && allIntegratedLogs.isError ? "이력을 불러오지 못했습니다." : logsError}
                 isAdmin={isAdmin}
                 isMaster={user?.oss_role === "master"}
                 showCopyButton={false}
                 onDeleteLog={removeLog}
-                onUpdateLog={updateLog}
+                onUpdateLog={(id, updater) => {
+                  updateLog(id, updater);
+                  void queryClient.invalidateQueries({
+                    queryKey: [...logKeys.byCustomer(customerId, LogCategoryEnum.STAMP.value), "search-all"],
+                  });
+                  void queryClient.invalidateQueries({ queryKey: [...logKeys.byCustomer(customerId, LogCategoryEnum.STAMP.value), "linked"] });
+                }}
                 isReservation={
                   logCategory === LogCategoryEnum.RESERVATION.value
                 }
@@ -564,7 +604,7 @@ export default function CustomerDetailPage() {
           </div>}
         </div>
         {!isAfterServiceTab && logCategory !== LogCategoryEnum.REMARK.value &&
-          hasMore &&
+          hasMore && !loadFullIntegrated &&
           !logsLoading && (
             <div className="mt-4 flex justify-center">
               <Button

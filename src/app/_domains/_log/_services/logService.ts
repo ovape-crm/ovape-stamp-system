@@ -206,6 +206,17 @@ export const getLogsByCustomer = async (
   return data;
 };
 
+export const getCustomerLogById = async (customerId: string, logId: string): Promise<CustomersLogsResType[number] | null> => {
+  const { data, error } = await supabase.from("logs")
+    .select("*, users!admin_id(name, email, oss_role)")
+    .eq("customer_id", customerId)
+    .eq("category", LogCategoryEnum.STAMP.value)
+    .eq("id", logId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+};
+
 export const getAfterServiceStampLog = async (
   afterServiceId: number,
   operation: "cost" | "exchange",

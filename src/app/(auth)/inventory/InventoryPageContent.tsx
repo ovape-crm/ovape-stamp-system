@@ -10,10 +10,10 @@ import {
 } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import Button from "@/app/_components/Button";
+import ManagedTabs from "@/app/_components/ManagedTabs";
 import FilterDefaultSettingsModal from "@/app/_components/FilterDefaultSettingsModal";
 import { Dropdown, DropdownOption } from "@/app/_components/Dropdown";
 import Loading from "@/app/_components/Loading";
-import NotFoundView from "@/app/_components/NotFoundView";
 import KoreanDatePicker, {
   KoreanDateRangePicker,
 } from "@/app/_components/KoreanDatePicker";
@@ -391,6 +391,37 @@ const movementLabels: Record<string, string> = {
   outbound_cancel: "출고/취소",
 };
 
+function StockMovementHistoryModal({ itemName, itemNames, onClose }: { itemName: string; itemNames: string[]; onClose: () => void }) {
+  const router = useRouter();
+  const query = useInfiniteQuery({
+    queryKey: [...inventoryKeys.movements, "stock-item-history", itemNames],
+    queryFn: ({ pageParam }) => getInventoryMovements({ exactItemNames: itemNames, limit: 11, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, pages) => lastPage.length > 10 ? pages.length * 10 : undefined,
+  });
+  const movements = query.data?.pages.flatMap((page) => page.slice(0, 10)) ?? [];
+  return (
+    <section className="flex max-h-[80vh] w-full flex-col" role="dialog" aria-modal="true" aria-labelledby="stock-movement-title">
+      <div className="flex items-start justify-between gap-3">
+        <div><h2 id="stock-movement-title" className="text-lg font-bold text-gray-900">변동 이력</h2><p className="mt-1 break-words text-sm text-gray-600">{itemName}</p></div>
+        <Button type="button" size="sm" variant="gray" onClick={onClose}>닫기</Button>
+      </div>
+      <div className="mt-4 min-h-0 overflow-y-auto">
+        {query.isPending ? <div className="p-6"><Loading size="sm" text="변동 이력을 불러오는 중..." /></div> : query.isError && !query.data ? <div className="p-6 text-center text-sm text-rose-700">변동 이력을 불러오지 못했습니다.<Button type="button" size="sm" variant="gray" className="ml-2" onClick={() => void query.refetch()}>다시 시도</Button></div> : movements.length === 0 ? <p className="p-6 text-center text-sm text-gray-500">변동 이력이 없습니다.</p> : (
+          <div className="divide-y divide-gray-200 overflow-hidden rounded-lg border border-gray-200">
+            {movements.map((movement) => <div key={movement.id} className="flex items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0"><p className="text-sm font-semibold text-gray-900">{movementLabels[movement.movement_type] ?? movement.movement_type}{movement.counterparty_name ? ` · ${movement.counterparty_name}` : ""}{movement.counterparty_phone ? ` · ${formatPhoneNumber(movement.counterparty_phone)}` : ""}</p><p className="mt-1 text-xs text-gray-500">{new Date(movement.created_at).toLocaleString("ko-KR")}</p>{movement.note && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-gray-600">{movement.note}</p>}{movement.reference_type === "outbound_log" && movement.outbound_log_status === "missing" && <p className="mt-2 text-xs text-gray-500">원본 출고 이력을 찾을 수 없습니다.</p>}{movement.reference_type === "outbound_log" && movement.outbound_log_status === "unknown" && <p className="mt-2 text-xs text-gray-500">원본 출고 이력을 확인할 수 없습니다.</p>}{movement.reference_type === "outbound_log" && movement.outbound_log_status === "available" && movement.counterparty_id && movement.reference_id && <Button type="button" size="xs" variant="gray" className="mt-2" onClick={() => { onClose(); router.push(`/customers/${encodeURIComponent(movement.counterparty_id!)}?historyLogId=${encodeURIComponent(movement.reference_id!)}#history-${encodeURIComponent(movement.reference_id!)}`); }}>이력 보기</Button>}</div>
+              <div className="shrink-0 text-right"><p className={`text-sm font-bold ${movement.quantity_delta > 0 ? "text-blue-600" : "text-rose-600"}`}>{movement.quantity_delta > 0 ? "+" : ""}{movement.quantity_delta.toLocaleString()}개</p><p className="mt-1 text-xs text-gray-500">변동 후 {movement.quantity_after.toLocaleString()}개</p></div>
+            </div>)}
+          </div>
+        )}
+        {query.isFetchNextPageError && <p className="mt-3 text-center text-sm text-rose-700">추가 이력을 불러오지 못했습니다.</p>}
+        {query.hasNextPage && <div className="mt-4 flex justify-center"><Button type="button" size="sm" variant="gray" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? "불러오는 중..." : "더보기"}</Button></div>}
+      </div>
+    </section>
+  );
+}
+
 export function InventoryPageContent({
   initialSection = "stock",
 }: {
@@ -410,18 +441,9 @@ export function InventoryPageContent({
         : "stock",
   );
   const inventorySection = pathname?.startsWith("/inventory/receive") ? "receive" : "stock";
-  const [tabOrder, setTabOrder] = useState<Tab[]>(defaultTabOrder);
-  const [editingTabOrder, setEditingTabOrder] = useState(false);
-  const [hiddenTabs, setHiddenTabs] = useState<Tab[]>([]);
-  const [hiddenAccessReady, setHiddenAccessReady] = useState(false);
-  const [hiddenRouteAccess, setHiddenRouteAccess] = useState(false);
   const [receiveView, setReceiveView] = useState<"receive" | "suppliers">(
     "receive",
   );
-  const [receiveTabOrder, setReceiveTabOrder] = useState<
-    ("receive" | "suppliers")[]
-  >(["receive", "suppliers"]);
-  const [editingReceiveTabOrder, setEditingReceiveTabOrder] = useState(false);
   const [purchaseOrderTarget, setPurchaseOrderTarget] = useState<string | null>(
     null,
   );
@@ -452,80 +474,6 @@ export function InventoryPageContent({
     return () => window.removeEventListener("hashchange", updateTarget);
   }, [initialSection]);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  useEffect(() => {
-    const saved = window.localStorage.getItem("inventory-tab-order");
-    if (!saved) return;
-    try {
-      const parsed = JSON.parse(saved) as Tab[];
-      if (
-        parsed.length === defaultTabOrder.length &&
-        defaultTabOrder.every((item) => parsed.includes(item))
-      ) {
-        setTabOrder(parsed);
-      }
-    } catch {
-      window.localStorage.removeItem("inventory-tab-order");
-    }
-  }, []);
-  useEffect(() => {
-    try {
-      const saved = JSON.parse(window.localStorage.getItem("inventory-hidden-tabs") ?? "[]") as unknown;
-      if (Array.isArray(saved)) {
-        const validHidden = saved.filter((tab): tab is Tab => defaultTabOrder.includes(tab as Tab));
-        setHiddenTabs(validHidden);
-        const routeTab = pathname?.split("/").filter(Boolean)[1] as Tab | undefined;
-        setHiddenRouteAccess(Boolean(routeTab && validHidden.includes(routeTab)));
-      }
-    } catch { window.localStorage.removeItem("inventory-hidden-tabs"); }
-    setHiddenAccessReady(true);
-  }, [pathname]);
-  const toggleTabVisibility = (item: Tab) => {
-    setHiddenTabs((current) => {
-      const next = current.includes(item) ? current.filter((value) => value !== item) : [...current, item];
-      window.localStorage.setItem("inventory-hidden-tabs", JSON.stringify(next));
-      if (item === tab && !current.includes(item)) setTab(tabOrder.find((value) => value !== item && !next.includes(value)) ?? "stock");
-      return next;
-    });
-  };
-  useEffect(() => {
-    const saved = window.localStorage.getItem("inventory-receive-tab-order");
-    if (!saved) return;
-    try {
-      const parsed = JSON.parse(saved) as ("receive" | "suppliers")[];
-      if (
-        parsed.length === 2 &&
-        parsed.includes("receive") &&
-        parsed.includes("suppliers")
-      ) {
-        setReceiveTabOrder(parsed);
-      }
-    } catch {
-      window.localStorage.removeItem("inventory-receive-tab-order");
-    }
-  }, []);
-  const moveTab = (index: number, direction: -1 | 1) => {
-    setTabOrder((current) => {
-      const target = index + direction;
-      if (target < 0 || target >= current.length) return current;
-      const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
-      window.localStorage.setItem("inventory-tab-order", JSON.stringify(next));
-      return next;
-    });
-  };
-  const moveReceiveTab = (index: number, direction: -1 | 1) => {
-    setReceiveTabOrder((current) => {
-      const target = index + direction;
-      if (target < 0 || target >= current.length) return current;
-      const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
-      window.localStorage.setItem(
-        "inventory-receive-tab-order",
-        JSON.stringify(next),
-      );
-      return next;
-    });
-  };
   const overviewQuery = useQuery({
     queryKey: inventoryKeys.overview,
     queryFn: getInventoryOverview,
@@ -560,182 +508,10 @@ export function InventoryPageContent({
 
   const { items, initializedAt } = overviewQuery.data;
 
-  if (hiddenAccessReady && hiddenRouteAccess) return <NotFoundView />;
-
   return (
     <main className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6 lg:px-8">
-      {inventorySection === "stock" && (
-        <>
-        <div className="flex items-end justify-between border-b border-gray-200">
-          <div
-            className="flex min-w-0 overflow-x-auto"
-            role="tablist"
-            aria-label="재고 관리 메뉴"
-          >
-            {tabOrder.filter((item) => editingTabOrder || !hiddenTabs.includes(item)).map((item, index) =>
-              item === "receive" || (item === "initial" && !isAdmin) || (item === "cost" && !isMaster) ? null : (
-                <div key={item} className="flex shrink-0 items-center">
-                  {editingTabOrder && (
-                    <button
-                      type="button"
-                      onClick={() => moveTab(index, -1)}
-                      disabled={index === 0}
-                      className="h-7 w-6 text-xs text-gray-400 hover:text-brand-600 disabled:opacity-20"
-                      aria-label={`${tabLabels[item]} 왼쪽으로 이동`}
-                    >
-                      ‹
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === item}
-                    onClick={() => selectInventoryTab(item)}
-                    className={`border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
-                      tab === item
-                        ? "border-brand-500 text-brand-700"
-                        : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700"
-                    }`}
-                  >
-                    {tabLabels[item]}
-                  </button>
-                  {editingTabOrder && (
-                    <button
-                      type="button"
-                      onClick={() => moveTab(index, 1)}
-                      disabled={index === tabOrder.length - 1}
-                      className="h-7 w-6 text-xs text-gray-400 hover:text-brand-600 disabled:opacity-20"
-                      aria-label={`${tabLabels[item]} 오른쪽으로 이동`}
-                    >
-                      ›
-                    </button>
-                  )}
-                </div>
-              ),
-            )}
-          </div>
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setEditingTabOrder((current) => !current)}
-              className={`mb-2 ml-3 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border bg-white transition ${
-                editingTabOrder
-                  ? "border-brand-300 text-brand-700 shadow-sm"
-                  : "border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-brand-700"
-              }`}
-              aria-label={
-                editingTabOrder ? "탭 순서 변경 완료" : "탭 순서 변경"
-              }
-              title={editingTabOrder ? "탭 순서 변경 완료" : "탭 순서 변경"}
-            >
-              <svg
-                className="h-4 w-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={1.8}
-                  d="M12 15.25A3.25 3.25 0 1 0 12 8.75a3.25 3.25 0 0 0 0 6.5Zm7.25-3.25c0-.48-.05-.95-.14-1.4l2.02-1.57-2-3.46-2.48 1a7.4 7.4 0 0 0-2.42-1.4L13.88 2.5h-4l-.35 2.67a7.4 7.4 0 0 0-2.42 1.4l-2.48-1-2 3.46 2.02 1.57a7.18 7.18 0 0 0 0 2.8l-2.02 1.57 2 3.46 2.48-1a7.4 7.4 0 0 0 2.42 1.4l.35 2.67h4l.35-2.67a7.4 7.4 0 0 0 2.42-1.4l2.48 1 2-3.46-2.02-1.57c.09-.45.14-.92.14-1.4Z"
-                />
-              </svg>
-            </button>
-          )}
-        </div>
-        {editingTabOrder && (
-          <div className="absolute right-4 top-16 z-30 flex max-w-md flex-wrap gap-2 rounded-xl border border-gray-200 bg-gray-50/95 p-3 text-xs text-gray-700 shadow-lg sm:right-6 lg:right-8">
-            <span className="mr-1 self-center font-semibold">탭 표시</span>
-            {tabOrder.filter((item) => item !== "receive" && (item !== "initial" || isAdmin) && (item !== "cost" || isMaster)).map((item) => <button key={item} type="button" onClick={() => toggleTabVisibility(item)} className={`cursor-pointer rounded-lg border px-2.5 py-1.5 font-semibold ${hiddenTabs.includes(item) ? "border-gray-200 bg-white text-gray-400" : "border-brand-200 bg-brand-50 text-brand-700"}`}>{hiddenTabs.includes(item) ? "숨김" : "표시"} · {tabLabels[item]}</button>)}
-          </div>
-        )}
-        </>
-      )}
-      {inventorySection === "receive" && (
-        <div className="flex items-end justify-between border-b border-gray-200">
-          <div className="flex" role="tablist" aria-label="입고 관리 메뉴">
-            {receiveTabOrder
-              .filter((item) => isAdmin || item === "receive")
-              .map((item, index) => (
-                <div key={item} className="flex items-center">
-                  {editingReceiveTabOrder && (
-                    <button
-                      type="button"
-                      onClick={() => moveReceiveTab(index, -1)}
-                      disabled={index === 0}
-                      className="h-7 w-6 text-xs text-gray-400 hover:text-brand-600 disabled:opacity-20"
-                      aria-label={`${item === "receive" ? "입고" : "거래처 관리"} 왼쪽으로 이동`}
-                    >
-                      ‹
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={receiveView === item}
-                    onClick={() => pageRouter.push(item === "suppliers" ? "/inventory/receive/suppliers" : "/inventory/receive/waiting")}
-                    className={`border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${
-                      receiveView === item
-                        ? "border-brand-500 text-brand-700"
-                        : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700"
-                    }`}
-                  >
-                    {item === "receive" ? "입고" : "거래처 관리"}
-                  </button>
-                  {editingReceiveTabOrder && (
-                    <button
-                      type="button"
-                      onClick={() => moveReceiveTab(index, 1)}
-                      disabled={index === receiveTabOrder.length - 1}
-                      className="h-7 w-6 text-xs text-gray-400 hover:text-brand-600 disabled:opacity-20"
-                      aria-label={`${item === "receive" ? "입고" : "거래처 관리"} 오른쪽으로 이동`}
-                    >
-                      ›
-                    </button>
-                  )}
-                </div>
-              ))}
-          </div>
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setEditingReceiveTabOrder((current) => !current)}
-              className={`mb-2 ml-3 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border bg-white transition ${
-                editingReceiveTabOrder
-                  ? "border-brand-300 text-brand-700 shadow-sm"
-                  : "border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-brand-700"
-              }`}
-              aria-label={
-                editingReceiveTabOrder
-                  ? "입고 탭 순서 변경 완료"
-                  : "입고 탭 순서 변경"
-              }
-              title={
-                editingReceiveTabOrder
-                  ? "입고 탭 순서 변경 완료"
-                  : "입고 탭 순서 변경"
-              }
-            >
-              <svg
-                className="h-4 w-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={1.8}
-                  d="M12 15.25A3.25 3.25 0 1 0 12 8.75a3.25 3.25 0 0 0 0 6.5Zm7.25-3.25c0-.48-.05-.95-.14-1.4l2.02-1.57-2-3.46-2.48 1a7.4 7.4 0 0 0-2.42-1.4L13.88 2.5h-4l-.35 2.67a7.4 7.4 0 0 0-2.42 1.4l-2.48-1-2 3.46 2.02 1.57a7.18 7.18 0 0 0 0 2.8l-2.02 1.57 2 3.46 2.48-1a7.4 7.4 0 0 0 2.42 1.4l.35 2.67h4l.35-2.67a7.4 7.4 0 0 0 2.42-1.4l2.48 1 2-3.46-2.02-1.57c.09-.45.14-.92.14-1.4Z"
-                />
-              </svg>
-            </button>
-          )}
-        </div>
-      )}
+      {inventorySection === "stock" && <ManagedTabs tabs={defaultTabOrder.filter((item) => item !== "receive" && (item !== "initial" || isAdmin) && (item !== "cost" || isMaster)).map((item) => ({ value: item, label: tabLabels[item] }))} active={tab} onSelect={(value) => selectInventoryTab(value as Tab)} orderKey="inventory-tab-order" hiddenKey="inventory-hidden-tabs" canManage={isAdmin} ariaLabel="재고 관리 메뉴" />}
+      {inventorySection === "receive" && <ManagedTabs tabs={isAdmin ? [{ value: "receive", label: "입고" }, { value: "suppliers", label: "거래처 관리" }] : [{ value: "receive", label: "입고" }]} active={receiveView} onSelect={(value) => pageRouter.push(value === "suppliers" ? "/inventory/receive/suppliers" : "/inventory/receive/waiting")} orderKey="inventory-receive-tab-order" hiddenKey="inventory-receive-hidden-tabs" canManage={isAdmin} ariaLabel="입고 관리 메뉴" />}
 
       {!initializedAt ? (
         isAdmin ? (
@@ -1822,9 +1598,10 @@ function StockOverview({ isMaster }: { isMaster: boolean }) {
                       {out ? "품절" : `${item.quantity.toLocaleString()}개`}
                     </td>
                     <td className="border border-gray-200 px-4 py-3 text-gray-500">
-                      {item.updated_at
-                        ? new Date(item.updated_at).toLocaleString("ko-KR")
-                        : "-"}
+                      <Button type="button" size="sm" variant="gray" onClick={() => {
+                        const itemNames = Array.from(new Set([item.item_name, ...(renewalQuery.data?.links ?? []).filter((link) => item.item_id != null && link.itemId === item.item_id).map((link) => link.legacyItemName)]));
+                        open({ content: <StockMovementHistoryModal itemName={item.item_name} itemNames={itemNames} onClose={close} />, options: { size: "max-w-xl", dismissOnEsc: true } });
+                      }}>변동 이력</Button>
                     </td>
                   </tr>
                 );
@@ -7580,6 +7357,9 @@ function MovementHistory({
   const [summaryYear, setSummaryYear] = useState(currentYear);
   const [summaryMonth, setSummaryMonth] = useState(currentMonth);
   const [summaryGroup, setSummaryGroup] = useState<MovementSummaryGroup>("all");
+  const [showEmptySummaryPeriods, setShowEmptySummaryPeriods] = useState(true);
+  const [summaryColumnWidths, setSummaryColumnWidths] = useState<number[]>([]);
+  const summaryWidthsByView = useRef<Partial<Record<MovementView, number[]>>>({});
   const [defaultSummaryGroupDialogOpen, setDefaultSummaryGroupDialogOpen] = useState(false);
   const [defaultSummaryGroupCandidate, setDefaultSummaryGroupCandidate] = useState<MovementSummaryGroup>("all");
   const [summarySearch, setSummarySearch] = useState("");
@@ -7706,7 +7486,7 @@ function MovementHistory({
     },
     enabled: movementView !== "period",
   });
-  const summaryColumns = movementView === "monthly"
+  const allSummaryColumns = movementView === "monthly"
     ? Array.from({ length: daysInSummaryMonth }, (_, index) => index + 1)
     : Array.from({ length: 12 }, (_, index) => index + 1);
   const summaryRows = summaryQuery.data?.pages.flatMap((page) => page.rows) ?? [];
@@ -7725,6 +7505,9 @@ function MovementHistory({
     const prefix = `${summaryYear}-${String(column).padStart(2, "0")}-`;
     return Object.entries(quantities).reduce((total, [date, quantity]) => date.startsWith(prefix) ? total + quantity : total, 0);
   };
+  const summaryColumns = showEmptySummaryPeriods
+    ? allSummaryColumns
+    : allSummaryColumns.filter((column) => summaryRows.some((row) => getSummaryColumnValue(row.quantities, column) !== 0));
   const summaryDetailQuery = useQuery({
     queryKey: [...inventoryKeys.movements, "summary-detail", summaryDetail?.itemName, summaryDetail?.direction, summaryDetail?.startDate, summaryDetail?.endDate],
     queryFn: () => getInventoryMovements({
@@ -7765,10 +7548,48 @@ function MovementHistory({
       topScroll.scrollLeft = tableScroll.scrollLeft;
       syncing = false;
     };
-    const updateWidth = () => setSummaryTableScrollWidth(table.scrollWidth);
+    const updateWidth = () => {
+      setSummaryTableScrollWidth(table.scrollWidth);
+      if (showEmptySummaryPeriods) {
+        summaryWidthsByView.current[movementView] = Array.from(table.querySelectorAll("thead th"), (header) => header.getBoundingClientRect().width);
+        return;
+      }
+      // Measure the complete table off-screen so hidden periods do not redistribute the visible columns.
+      const container = document.createElement("div");
+      container.style.cssText = `position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none;width:${tableScroll.clientWidth}px`;
+      const fullTable = table.cloneNode(true) as HTMLTableElement;
+      fullTable.querySelector("colgroup")?.remove();
+      fullTable.removeAttribute("style");
+      fullTable.className = "w-full min-w-max border-collapse text-sm";
+      const headerRow = fullTable.tHead?.rows[0];
+      const bodyRows = Array.from(fullTable.tBodies[0]?.rows ?? []);
+      if (!headerRow) return;
+      allSummaryColumns.forEach((column, index) => {
+        if (summaryColumns.includes(column)) return;
+        const header = document.createElement("th");
+        header.className = "min-w-14 border border-brand-200 px-3 py-3 text-center";
+        header.textContent = movementView === "monthly" ? `${column}일` : `${column}월`;
+        headerRow.insertBefore(header, headerRow.cells[index + 3] ?? null);
+        bodyRows.forEach((row, rowIndex) => {
+          if (!summaryRows[rowIndex]) return;
+          const cell = document.createElement("td");
+          cell.className = "border border-gray-200 px-3 py-3 text-right font-semibold";
+          const value = getSummaryColumnValue(summaryRows[rowIndex].quantities, column);
+          cell.textContent = value ? `${value > 0 ? "+" : ""}${value.toLocaleString()}` : "-";
+          row.insertBefore(cell, row.cells[index + 3] ?? null);
+        });
+      });
+      container.appendChild(fullTable);
+      document.body.appendChild(container);
+      const widths = Array.from(headerRow.cells, (header) => header.getBoundingClientRect().width);
+      container.remove();
+      summaryWidthsByView.current[movementView] = widths;
+      setSummaryColumnWidths((previous) => previous.length === widths.length && previous.every((width, index) => Math.abs(width - widths[index]) < 0.5) ? previous : widths);
+    };
     updateWidth();
     const observer = new ResizeObserver(updateWidth);
     observer.observe(table);
+    observer.observe(tableScroll);
     topScroll.addEventListener("scroll", syncFromTop);
     tableScroll.addEventListener("scroll", syncFromTable);
     return () => {
@@ -7776,7 +7597,9 @@ function MovementHistory({
       topScroll.removeEventListener("scroll", syncFromTop);
       tableScroll.removeEventListener("scroll", syncFromTable);
     };
-  }, [movementView, summaryColumns.length, summaryRows.length]);
+  // The derived arrays and value helper are recreated on render; query data and filters cover their changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [movementView, summaryColumns.length, summaryRows.length, showEmptySummaryPeriods, summaryQuery.data, summaryYear, summaryMonth]);
   const loading = movementsQuery.isPending;
   const reversedIds = new Set(
     movements.map((movement) => movement.reversed_movement_id).filter(Boolean),
@@ -7898,7 +7721,7 @@ function MovementHistory({
           <button
             key={value}
             type="button"
-            onClick={() => setMovementView(value)}
+            onClick={() => { setMovementView(value); setSummaryColumnWidths(summaryWidthsByView.current[value] ?? []); }}
             className={`min-h-10 shrink-0 rounded-lg px-4 text-sm font-semibold transition ${movementView === value ? "bg-white text-brand-700 shadow-sm" : "text-gray-500 hover:text-gray-700"}`}
           >
             {label}
@@ -8243,6 +8066,23 @@ function MovementHistory({
                 </Dropdown.Content>
               </Dropdown>
             </div>
+            <div className="w-full sm:w-[120px]">
+              <p className="mb-1 text-xs font-semibold text-gray-600">변동 없는 기간</p>
+              <Dropdown controlledValue={showEmptySummaryPeriods ? "show" : "hide"}>
+                <Dropdown.Trigger compact>{showEmptySummaryPeriods ? "전체 표시" : "숨기기"}</Dropdown.Trigger>
+                <Dropdown.Content compact>
+                  <Dropdown.Item option={{ value: "show", label: "전체 표시" }} compact onSelect={() => setShowEmptySummaryPeriods(true)} />
+                  <Dropdown.Item option={{ value: "hide", label: "숨기기" }} compact onSelect={() => {
+                    if (!showEmptySummaryPeriods) return;
+                    const headers = summaryTableRef.current?.querySelectorAll("thead th");
+                    const widths = headers ? Array.from(headers, (header) => header.getBoundingClientRect().width) : [];
+                    summaryWidthsByView.current[movementView] = widths;
+                    setSummaryColumnWidths(widths);
+                    setShowEmptySummaryPeriods(false);
+                  }} />
+                </Dropdown.Content>
+              </Dropdown>
+            </div>
             <div className="h-px w-full bg-gray-200 sm:h-12 sm:w-px" />
             <div className="w-full sm:w-[260px]">
               <label className="block w-full">
@@ -8261,7 +8101,7 @@ function MovementHistory({
               <div className="h-px" style={{ width: summaryTableScrollWidth ? `${summaryTableScrollWidth}px` : "100%" }} />
             </div>
             {summaryQuery.isPending ? <div className="p-12"><Loading size="sm" text="변동 데이터를 불러오는 중..." /></div> : summaryQuery.isError ? <div className="p-12 text-center text-sm font-medium text-rose-700"><p>변동 데이터를 불러오지 못했습니다.</p><p className="mt-1 break-words text-xs font-normal text-rose-600">{summaryQuery.error instanceof Error ? summaryQuery.error.message : "잠시 후 다시 시도해 주세요."}</p><Button size="xs" variant="gray" className="mt-3" onClick={() => void summaryQuery.refetch()}>다시 시도</Button></div> : (
-              <table ref={summaryTableRef} className="w-full min-w-max border-collapse text-sm"><thead className="bg-brand-50 text-brand-700"><tr><th className="sticky left-0 top-4 z-30 w-32 border border-brand-200 bg-brand-50 px-3 py-3 text-left">{summarySortLabel("품목 코드", "code")}</th><th className="sticky left-32 top-4 z-30 border border-brand-200 bg-brand-50 px-3 py-3 text-left">{summarySortLabel("품목명", "name")}</th><th className="sticky top-4 z-20 min-w-20 border border-brand-200 bg-brand-50 px-3 py-3 text-center">총 수량</th>{summaryColumns.map((column) => <th key={column} className="sticky top-4 z-20 min-w-14 border border-brand-200 bg-brand-50 px-3 py-3 text-center">{movementView === "monthly" ? `${column}일` : `${column}월`}</th>)}</tr></thead><tbody>{summaryRows.length ? summaryRows.map((row) => { const columnDetails = summaryColumns.map((column) => { const range = getSummaryColumnRange(column); return { label: movementView === "monthly" ? `${column}일` : `${column}월`, total: getSummaryColumnValue(row.quantities, column), startDate: range.startDate, endDate: range.endDate }; }).filter((column) => column.total !== 0); return <tr key={`${row.itemName}-${row.direction}`}><td className="sticky left-0 z-10 w-32 whitespace-nowrap border border-gray-200 bg-white px-3 py-3 font-mono text-xs text-gray-500">{row.itemCode || "-"}</td><td className="sticky left-32 z-10 whitespace-nowrap border border-gray-200 bg-white px-3 py-3 font-semibold">{row.itemName} <span className={row.direction === "in" ? "text-blue-600" : "text-rose-600"}>({row.direction === "in" ? "입고" : "출고"})</span></td><td className={`border border-gray-200 px-3 py-3 text-right font-bold ${row.totalQuantity > 0 ? "text-blue-600" : row.totalQuantity < 0 ? "text-rose-600" : "text-gray-400"}`}>{row.totalQuantity ? <button type="button" onClick={() => setSummaryTotalDetail({ itemName: row.itemName, direction: row.direction, total: row.totalQuantity, columns: columnDetails })} className="cursor-pointer underline decoration-current/30 underline-offset-4 hover:decoration-current">{`${row.totalQuantity > 0 ? "+" : ""}${row.totalQuantity.toLocaleString()}`}</button> : "-"}</td>{summaryColumns.map((column) => { const range = getSummaryColumnRange(column); const value = getSummaryColumnValue(row.quantities, column); return <td key={column} className={`border border-gray-200 px-3 py-3 text-right font-semibold ${value > 0 ? "text-blue-600" : value < 0 ? "text-rose-600" : "text-gray-400"}`}>{value ? <button type="button" onClick={() => setSummaryDetail({ itemName: row.itemName, direction: row.direction, columnLabel: movementView === "monthly" ? `${column}일` : `${column}월`, startDate: range.startDate, endDate: range.endDate, total: value })} className="cursor-pointer underline decoration-current/30 underline-offset-4 hover:decoration-current">{`${value > 0 ? "+" : ""}${value.toLocaleString()}`}</button> : "-"}</td>; })}</tr>; }) : <tr><td colSpan={summaryColumns.length + 3} className="px-4 py-12 text-center text-sm text-gray-400">조건에 맞는 재고 변동이 없습니다.</td></tr>}</tbody></table>
+              <table ref={summaryTableRef} className={`${showEmptySummaryPeriods ? "w-full min-w-max" : "w-max table-fixed"} border-collapse text-sm`} style={!showEmptySummaryPeriods && summaryColumnWidths.length ? { width: [...summaryColumnWidths.slice(0, 3), ...summaryColumns.map((column) => summaryColumnWidths[column + 2] ?? 56)].reduce((sum, width) => sum + width, 0) } : undefined}>{!showEmptySummaryPeriods && summaryColumnWidths.length > 0 && <colgroup>{summaryColumnWidths.slice(0, 3).map((width, index) => <col key={`base-${index}`} style={{ width }} />)}{summaryColumns.map((column) => <col key={column} style={{ width: summaryColumnWidths[column + 2] ?? 56 }} />)}</colgroup>}<thead className="bg-brand-50 text-brand-700"><tr><th className="sticky left-0 top-4 z-30 w-32 border border-brand-200 bg-brand-50 px-3 py-3 text-left">{summarySortLabel("품목 코드", "code")}</th><th className="sticky left-32 top-4 z-30 border border-brand-200 bg-brand-50 px-3 py-3 text-left">{summarySortLabel("품목명", "name")}</th><th className="sticky top-4 z-20 min-w-20 border border-brand-200 bg-brand-50 px-3 py-3 text-center">총 수량</th>{summaryColumns.map((column) => <th key={column} className="sticky top-4 z-20 min-w-14 border border-brand-200 bg-brand-50 px-3 py-3 text-center">{movementView === "monthly" ? `${column}일` : `${column}월`}</th>)}</tr></thead><tbody>{summaryRows.length ? summaryRows.map((row) => { const columnDetails = summaryColumns.map((column) => { const range = getSummaryColumnRange(column); return { label: movementView === "monthly" ? `${column}일` : `${column}월`, total: getSummaryColumnValue(row.quantities, column), startDate: range.startDate, endDate: range.endDate }; }).filter((column) => column.total !== 0); return <tr key={`${row.itemName}-${row.direction}`}><td className="sticky left-0 z-10 w-32 whitespace-nowrap border border-gray-200 bg-white px-3 py-3 font-mono text-xs text-gray-500">{row.itemCode || "-"}</td><td className="sticky left-32 z-10 whitespace-nowrap border border-gray-200 bg-white px-3 py-3 font-semibold">{row.itemName} <span className={row.direction === "in" ? "text-blue-600" : "text-rose-600"}>({row.direction === "in" ? "입고" : "출고"})</span></td><td className={`border border-gray-200 px-3 py-3 text-right font-bold ${row.totalQuantity > 0 ? "text-blue-600" : row.totalQuantity < 0 ? "text-rose-600" : "text-gray-400"}`}>{row.totalQuantity ? <button type="button" onClick={() => setSummaryTotalDetail({ itemName: row.itemName, direction: row.direction, total: row.totalQuantity, columns: columnDetails })} className="cursor-pointer underline decoration-current/30 underline-offset-4 hover:decoration-current">{`${row.totalQuantity > 0 ? "+" : ""}${row.totalQuantity.toLocaleString()}`}</button> : "-"}</td>{summaryColumns.map((column) => { const range = getSummaryColumnRange(column); const value = getSummaryColumnValue(row.quantities, column); return <td key={column} className={`border border-gray-200 px-3 py-3 text-right font-semibold ${value > 0 ? "text-blue-600" : value < 0 ? "text-rose-600" : "text-gray-400"}`}>{value ? <button type="button" onClick={() => setSummaryDetail({ itemName: row.itemName, direction: row.direction, columnLabel: movementView === "monthly" ? `${column}일` : `${column}월`, startDate: range.startDate, endDate: range.endDate, total: value })} className="cursor-pointer underline decoration-current/30 underline-offset-4 hover:decoration-current">{`${value > 0 ? "+" : ""}${value.toLocaleString()}`}</button> : "-"}</td>; })}</tr>; }) : <tr><td colSpan={summaryColumns.length + 3} className="px-4 py-12 text-center text-sm text-gray-400">조건에 맞는 재고 변동이 없습니다.</td></tr>}</tbody></table>
             )}
           </div>
           {summaryQuery.hasNextPage && (

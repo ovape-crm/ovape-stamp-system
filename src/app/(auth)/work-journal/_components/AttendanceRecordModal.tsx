@@ -108,13 +108,17 @@ export default function AttendanceRecordModal({
   const [workType, setWorkType] = useState<"solo" | "shift">(
     editingJournal?.work_type ?? "shift",
   );
-  const [startType, setStartType] = useState<"solo" | "first" | "handover">(
-    editingJournal?.work_type === "shift" ? "first" : "solo",
+  const [startType, setStartType] = useState<"solo" | "first" | "handover" | "">(
+    editingJournal ? (editingJournal.work_type === "shift" ? "first" : "solo") : "",
   );
   const [note, setNote] = useState(editingJournal?.note ?? "");
   const initialInputWorkHours = Number(editingJournal?.input_work_hours ?? 0);
   const [inputWorkHours, setInputWorkHours] = useState(
-    initialInputWorkHours > 0 ? String(initialInputWorkHours) : "",
+    initialInputWorkHours > 0
+      ? String(initialInputWorkHours)
+      : editingJournal && initialMode === "end"
+        ? String(calculateHours(startTime, expectedEndTime))
+        : "",
   );
   const [verifying, setVerifying] = useState(false);
 
@@ -193,8 +197,9 @@ export default function AttendanceRecordModal({
   };
 
   const startMutation = useMutation({
-    mutationFn: () =>
-      createWorkJournal({
+    mutationFn: () => {
+      if (!startType) throw new Error("START_TYPE_REQUIRED");
+      return createWorkJournal({
         workDate,
         workerName,
         startTime,
@@ -203,7 +208,8 @@ export default function AttendanceRecordModal({
         note,
         startType,
         pin,
-      }),
+      });
+    },
     onSuccess: async () => {
       toast.success("출근 기록을 추가했습니다.");
       await onSaved();
@@ -335,17 +341,18 @@ export default function AttendanceRecordModal({
     if (nextMode === "end" && openJournal) {
       setStartTime(openJournal.start_time.slice(0, 5));
       setActualStartTime(getCreatedTimeInKorea(openJournal.created_at));
-      setExpectedEndTime("22:00");
+      const suggestedEndTime = openJournal.expected_end_time?.slice(0, 5) || (openJournal.work_type === "shift" ? "17:00" : "22:00");
+      setExpectedEndTime(suggestedEndTime);
       setWorkType(openJournal.work_type ?? "solo");
       setNote(openJournal.note ?? "");
       const currentTime = getCurrentTimeInKorea();
       setActualEndTime(currentTime);
-      setInputWorkHours("");
+      setInputWorkHours(String(calculateHours(openJournal.start_time.slice(0, 5), suggestedEndTime)));
     }
   };
 
   const canContinue = verified && Boolean(mode);
-  const canConfirmStart = Boolean(startTime) && (!hasSoloWorker || isEditing);
+  const canConfirmStart = Boolean(startTime && startType) && (isEditing || (journalsQuery.isSuccess && !hasSoloWorker));
   const canConfirmEnd = Boolean(
     actualEndTime &&
     checkoutHours > 0 &&
@@ -360,14 +367,15 @@ export default function AttendanceRecordModal({
     setStartTime(nextType === "handover" ? "17:00" : "11:00");
     // 첫 교대 근무자는 다음 근무자 인수인계 시각을 기준으로 17시 퇴근을 제안한다.
     // 사용자가 필요하면 퇴근시간 입력란에서 바로 수정할 수 있다.
-    if (nextType === "first") setExpectedEndTime("17:00");
+    setExpectedEndTime(nextType === "first" ? "17:00" : "22:00");
   };
 
   useEffect(() => {
     if (mode === "start" && !editingJournal && journalsQuery.isSuccess) {
-      const nextType = isHandoverWorker ? "handover" : "solo";
+      const nextType = isHandoverWorker ? "handover" : "";
       setStartType(nextType);
       setStartTime(nextType === "handover" ? "17:00" : "11:00");
+      setExpectedEndTime("22:00");
     }
   }, [editingJournal, isHandoverWorker, journalsQuery.isSuccess, mode]);
 
@@ -551,30 +559,24 @@ export default function AttendanceRecordModal({
                   onChange={setStartTime}
                 />
               </div>
-              <label className="block text-sm font-semibold text-gray-700">
+              <div className="block text-sm font-semibold text-gray-700">
                 출근 유형
-                <select
-                  value={startType}
-                  disabled={!editingJournal && isHandoverWorker}
-                  onChange={(event) =>
-                    handleStartTypeChange(
-                      event.target.value as "solo" | "first" | "handover",
-                    )
-                  }
-                  className="mt-1 h-11 w-full cursor-pointer rounded-lg border border-gray-300 bg-white px-3 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600"
-                >
-                  <option value="solo">혼자 근무</option>
-                  <option value="first">교대 근무자 (첫 근무)</option>
-                  <option value="handover">교대 근무자 (마지막 근무)</option>
-                </select>
-                <span className="mt-1.5 block text-xs font-medium text-gray-600">
+                <div className="mt-1">
+                  <Dropdown controlledValue={startType} disabled={!editingJournal && isHandoverWorker}>
+                    <Dropdown.Trigger neutral>{startType === "solo" ? "혼자 근무" : startType === "first" ? "교대 근무자 (첫 근무)" : startType === "handover" ? "교대 근무자 (마지막 근무)" : "선택"}</Dropdown.Trigger>
+                    <Dropdown.Content neutral>
+                      {([{ value: "solo", label: "혼자 근무" }, { value: "first", label: "교대 근무자 (첫 근무)" }, { value: "handover", label: "교대 근무자 (마지막 근무)" }] as const).filter((option) => option.value !== "handover" || hasFirstShiftWorker).map((option) => <Dropdown.Item key={option.value} option={option} neutral onSelect={() => handleStartTypeChange(option.value)} />)}
+                    </Dropdown.Content>
+                  </Dropdown>
+                </div>
+                {startType && <span className="mt-1.5 block text-xs font-medium text-gray-600">
                   {startType === "first"
                     ? "퇴근하면 다음 근무자의 출근을 기다립니다."
                     : startType === "handover"
                       ? "이전 근무자의 인수인계를 받고, 퇴근하면 바로 종료됩니다."
                       : "교대 없이 근무하며, 퇴근하면 바로 종료됩니다."}
-                </span>
-              </label>
+                </span>}
+              </div>
               <NoteField value={note} onChange={setNote} />
             </div>
           ) : (
@@ -600,7 +602,10 @@ export default function AttendanceRecordModal({
                 <TimeField
                   label="퇴근시간 입력"
                   value={expectedEndTime}
-                  onChange={setExpectedEndTime}
+                  onChange={(value) => {
+                    setExpectedEndTime(value);
+                    if (startTime && value) setInputWorkHours(String(calculateHours(startTime, value)));
+                  }}
                 />
                 {isAdmin && isEditing && (
                   <TimeField
