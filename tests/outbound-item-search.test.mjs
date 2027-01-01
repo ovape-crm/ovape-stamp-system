@@ -11,6 +11,11 @@ const source = await readFile(
   ),
   "utf8",
 );
+const quantitySource = await readFile(new URL("../src/app/_domains/_inventory/_services/inventoryItemQuantityService.ts", import.meta.url), "utf8");
+const quantityCompiled = ts.transpileModule(quantitySource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText.replace('import supabase from "@/libs/supabaseClient";', 'let supabase; export const setQuantityClient = client => { supabase = client; };');
+const quantityUrl = `data:text/javascript;base64,${Buffer.from(quantityCompiled).toString("base64")}`;
 const compiled = ts
   .transpileModule(source, {
     compilerOptions: {
@@ -20,8 +25,8 @@ const compiled = ts
   })
   .outputText.replace(
     'import supabase from "@/libs/supabaseClient";',
-    "let supabase; export const setClient = client => { supabase = client; };",
-  );
+    "let supabase; export const setClient = client => { supabase = client; setQuantityClient(client); };",
+  ).replace('import { getInventoryQuantitiesByItemId } from "@/app/_domains/_inventory/_services/inventoryItemQuantityService";', `import { getInventoryQuantitiesByItemId, setQuantityClient } from "${quantityUrl}";`);
 const service = await import(
   `data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`
 );
@@ -35,7 +40,7 @@ function client(results) {
       calls.push(call);
       const chain = {
         then(resolve, reject) {
-          return Promise.resolve(results[table]).then(resolve, reject);
+          return Promise.resolve(results[table] ?? { data: [] }).then(resolve, reject);
         },
       };
       for (const method of ["select", "eq", "ilike", "order", "limit", "in"])
@@ -70,9 +75,9 @@ test("출고 검색은 검색된 품목의 현재 재고를 한 번에 붙인다
   );
   assert.deepEqual(
     db.calls.map((c) => c.table),
-    ["items", "inventory_balances"],
+    ["items", "inventory_renewal_item_links", "inventory_balances"],
   );
-  assert.deepEqual(db.calls[1].operations[1], [
+  assert.deepEqual(db.calls[2].operations[1], [
     "in",
     "item_name",
     ["품목 A", "품목 B"],
@@ -82,7 +87,7 @@ test("잔량 0·음수·재고행 없는 품목을 숨기거나 양수로 바꾸
   service.setClient(
     client({
       items: {
-        data: [{ item_name: "A" }, { item_name: "B" }, { item_name: "C" }],
+        data: [{ id: "1", item_name: "A" }, { id: "2", item_name: "B" }, { id: "3", item_name: "C" }],
       },
       inventory_balances: {
         data: [
@@ -100,7 +105,7 @@ test("잔량 0·음수·재고행 없는 품목을 숨기거나 양수로 바꾸
 test("재고 조회 오류를 재고 0개나 빈 검색 결과로 바꾸지 않는다", async () => {
   service.setClient(
     client({
-      items: { data: [{ item_name: "A" }] },
+      items: { data: [{ id: "1", item_name: "A" }] },
       inventory_balances: { data: null, error: { message: "network failure" } },
     }),
   );

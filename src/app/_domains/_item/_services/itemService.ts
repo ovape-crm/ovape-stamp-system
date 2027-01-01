@@ -359,13 +359,41 @@ export const createItem = async (values: {
     category_id: values.categoryId,
     item_code: values.itemCode,
     item_name: itemName,
-    selling_price: values.sellingPrice,
+    selling_price: values.sellingPrice ?? 0,
     liquid_type: values.liquidType || null,
     liquid_flavor: values.liquidFlavor || null,
     note: values.note || null,
     is_use: true,
   });
 
+  if (error) throw error;
+};
+
+export const createItems = async (items: Array<{
+  categoryId: string | null;
+  itemCode: string;
+  itemName: string;
+  sellingPrice: number | null;
+  liquidType: string;
+  liquidFlavor: string;
+  note: string;
+}>): Promise<void> => {
+  if (!items.length) return;
+  const names = items.map((item) => normalizeItemName(item.itemName));
+  if (new Set(names).size !== names.length) {
+    throw new Error("추가할 품목 중 같은 품목명이 있습니다.");
+  }
+  await Promise.all(names.map((name) => ensureUniqueItemName(name)));
+  const { error } = await supabase.from("items").insert(items.map((item, index) => ({
+    category_id: item.categoryId,
+    item_code: item.itemCode.trim(),
+    item_name: names[index],
+    selling_price: item.sellingPrice ?? 0,
+    liquid_type: item.liquidType.trim() || null,
+    liquid_flavor: item.liquidFlavor.trim() || null,
+    note: item.note.trim() || null,
+    is_use: true,
+  })));
   if (error) throw error;
 };
 
@@ -391,7 +419,7 @@ export const updateItem = async (
         category_id: values.categoryId,
         item_code: values.itemCode.trim(),
         item_name: itemName,
-        selling_price: values.sellingPrice,
+        selling_price: values.sellingPrice ?? 0,
         liquid_type: values.liquidType.trim() || null,
         liquid_flavor: values.liquidFlavor.trim() || null,
         note: values.note.trim() || null,
@@ -424,7 +452,7 @@ export const updateItemsInBulk = async (items: BulkItemUpdate[]) => {
       category_id: item.categoryId,
       item_code: item.itemCode.trim(),
       item_name: normalizeItemName(item.itemName),
-      selling_price: item.sellingPrice,
+      selling_price: item.sellingPrice ?? 0,
       liquid_type: item.liquidType.trim() || null,
       liquid_flavor: item.liquidFlavor.trim() || null,
       note: item.note.trim() || null,

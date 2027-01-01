@@ -7,7 +7,6 @@ import Button from "@/app/_components/Button";
 import { useModal } from "@/app/_contexts/ModalContext";
 import { useItemCategories } from "@/app/_domains/_item/_hooks/useItemCategories";
 import {
-  createItem,
   updateItem,
   deleteItem,
 } from "@/app/_domains/_item/_services/itemService";
@@ -20,7 +19,7 @@ import { ItemType } from "@/app/_domains/_item/_types/item.types";
 import ItemSearchBox from "./_components/ItemSearchBox";
 import ItemList from "./_components/ItemList";
 import ItemCreateModal from "./_components/ItemCreateModal";
-import type { FormValues } from "./_components/ItemCreateModal";
+import ItemMultiCreateModal from "./_components/ItemMultiCreateModal";
 import DeleteConfirmModal from "@/app/(auth)/_components/DeleteConfirmModal";
 import toast from "react-hot-toast";
 import { useUser } from "@/app/_contexts/UserContext";
@@ -46,22 +45,6 @@ const ItemsPage = () => {
   };
 
   const effectiveFilters = useMemo<ItemFilters>(() => filters, [filters]);
-
-  const handleItemSubmit = async (values: FormValues) => {
-    const isLiquidCategory = categories.some((category) => String(category.id) === values.categoryId && category.is_liquid_category);
-    await createItem({
-      categoryId: values.categoryId || null,
-      itemCode: values.itemCode,
-      itemName: values.itemName,
-      sellingPrice: values.sellingPrice ?? null,
-      liquidType: isLiquidCategory ? values.liquidType ?? "" : "",
-      liquidFlavor: isLiquidCategory ? values.liquidFlavor ?? "" : "",
-      note: values.note ?? "",
-    });
-    toast.success("품목이 추가되었습니다.");
-    close();
-    queryClient.invalidateQueries({ queryKey: itemKeys.lists() });
-  };
 
   const handleItemEdit = (item: ItemType) => {
     open({
@@ -205,15 +188,23 @@ const ItemsPage = () => {
                     onClick={() => {
                       open({
                         content: (
-                          <ItemCreateModal
+                          <ItemMultiCreateModal
                             categories={categories}
-                            onSubmit={handleItemSubmit}
                             onCancel={close}
+                            onSaved={async () => {
+                              close();
+                              await Promise.all([
+                                queryClient.invalidateQueries({ queryKey: itemKeys.lists() }),
+                                queryClient.invalidateQueries({ queryKey: ["item-create-reference"] }),
+                                queryClient.invalidateQueries({ queryKey: ["product-search"] }),
+                              ]);
+                            }}
                           />
                         ),
                         options: {
                           dismissOnBackdrop: false,
                           dismissOnEsc: true,
+                          size: "max-w-5xl",
                         },
                       });
                     }}
