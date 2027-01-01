@@ -1009,6 +1009,23 @@ export default function StampConfirmModal({
     </div>
   );
 
+  const finalSummaryCheckbox = (
+    <label className="flex cursor-pointer items-center justify-center">
+      <input
+        type="checkbox"
+        checked={hasAcknowledgedFinalSummary}
+        onChange={(event) => {
+          setHasAcknowledgedFinalSummary(event.target.checked);
+          if (!event.target.checked) {
+            setHasAcknowledgedFinalItems(false);
+          }
+        }}
+        className="h-6 w-6 cursor-pointer rounded border-pink-500 accent-pink-500 focus:ring-pink-200"
+        aria-label="내용 확인"
+      />
+    </label>
+  );
+
   const addModeContent = (
     <div className="relative w-full max-h-[calc(90vh-2rem)] min-h-0 flex flex-col">
       <button
@@ -1198,7 +1215,13 @@ export default function StampConfirmModal({
               <>
                 <div
                   className={`grid grid-cols-2 gap-2.5 ${
-                    requiresXCustomerInfo
+                    stampLog.logMeta.extraNote?.trim()
+                      ? requiresXCustomerInfo
+                        ? isUnifiedXAccount
+                          ? "md:grid-cols-6"
+                          : "md:grid-cols-5"
+                        : "md:grid-cols-4"
+                      : requiresXCustomerInfo
                       ? "md:grid-cols-[0.5fr_0.5fr_0.5fr_0.5fr_0.67fr_1.33fr]"
                       : stampLog.couponUse
                         ? "md:grid-cols-[3.75fr_3fr_3fr_3fr_3fr_4fr_11fr]"
@@ -1256,36 +1279,13 @@ export default function StampConfirmModal({
                             .join(" · ")
                         : stampLog.paymentTypeName,
                     },
-                    {
+                    ...(!stampLog.logMeta.extraNote?.trim() ? [{
                       label: "출고 메모",
-                      value: stampLog.logMeta.extraNote?.trim() ? (
-                        <TaggedContent
-                          content={stampLog.logMeta.extraNote.trim()}
-                          inline
-                        />
-                      ) : (
-                        "없음"
-                      ),
-                    },
-                    {
+                      value: "없음",
+                    }, {
                       label: "내용 확인",
-                      value: (
-                        <label className="flex cursor-pointer items-center justify-center">
-                          <input
-                            type="checkbox"
-                            checked={hasAcknowledgedFinalSummary}
-                            onChange={(event) => {
-                              setHasAcknowledgedFinalSummary(event.target.checked);
-                              if (!event.target.checked) {
-                                setHasAcknowledgedFinalItems(false);
-                              }
-                            }}
-                            className="h-6 w-6 cursor-pointer rounded border-pink-500 accent-pink-500 focus:ring-pink-200"
-                            aria-label="내용 확인"
-                          />
-                        </label>
-                      ),
-                    },
+                      value: finalSummaryCheckbox,
+                    }] : []),
                   ].map((summary) =>
                     summary.label === "내용 확인" ? (
                       <div
@@ -1310,6 +1310,21 @@ export default function StampConfirmModal({
                     ),
                   )}
                 </div>
+
+                {stampLog.logMeta.extraNote?.trim() && (
+                  <div className="flex gap-2.5">
+                    <div className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5">
+                      <p className="text-xs font-medium text-gray-500">출고 메모</p>
+                      <p className="mt-1 break-words text-sm font-semibold text-gray-900">
+                        <TaggedContent content={stampLog.logMeta.extraNote.trim()} inline />
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center justify-center gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm font-semibold text-gray-900">
+                      <span>내용 확인</span>
+                      {finalSummaryCheckbox}
+                    </div>
+                  </div>
+                )}
 
                 {stampLog.logMeta.deliveryMethod !== "store_visit" && (
                   <div className="grid grid-cols-1 gap-2.5 md:grid-cols-4">

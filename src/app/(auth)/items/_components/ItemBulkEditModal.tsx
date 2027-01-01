@@ -54,7 +54,7 @@ export default function ItemBulkEditModal({ items, categories, onClose, onSaved 
   const normalizedKeyword = deferredKeyword.trim().toLocaleLowerCase("ko-KR");
   const categoryNames = useMemo(() => new Map(categories.map((category) => [String(category.id), category.name])), [categories]);
   const changed = useMemo(
-    () => drafts.filter((draft) => originals.get(draft.id) !== JSON.stringify(draft)),
+    () => drafts.filter((draft) => originals.get(draft.id) !== JSON.stringify(draft)).map((draft) => ({ ...draft, sellingPrice: draft.sellingPrice ?? 0 })),
     [drafts, originals],
   );
 
@@ -132,6 +132,7 @@ export default function ItemBulkEditModal({ items, categories, onClose, onSaved 
       {visible.length === 0 && <div className="rounded-xl border border-gray-200 bg-white py-12 text-center text-sm text-gray-500">검색 결과가 없습니다.</div>}
       {displayed.map((draft) => {
         const isChanged = originals.get(draft.id) !== JSON.stringify(draft);
+        const isLiquidCategory = categories.some((category) => String(category.id) === draft.categoryId && category.is_liquid_category);
         const field = (label: string, control: React.ReactNode, className = "") => <label className={`min-w-0 space-y-1 ${className}`}><span className="block text-xs font-medium text-gray-600">{label}</span>{control}</label>;
         return <section key={draft.id} className={`rounded-xl border p-3 transition sm:p-4 ${isChanged ? "border-amber-300 bg-amber-50" : "border-gray-200 bg-white"}`}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
@@ -147,8 +148,8 @@ export default function ItemBulkEditModal({ items, categories, onClose, onSaved 
             {field("품목 코드", <input value={draft.itemCode} onChange={(event) => patchDraft(draft.id, { itemCode: event.target.value })} className={inputClass} />)}
             {field("품목 명", <input value={draft.itemName} onChange={(event) => patchDraft(draft.id, { itemName: event.target.value })} className={inputClass} />)}
             {field("매출단가", <input type="number" min="0" value={draft.sellingPrice ?? ""} onChange={(event) => patchDraft(draft.id, { sellingPrice: event.target.value === "" ? null : Number(event.target.value) })} className={inputClass} />)}
-            {field("액상 종류", <input value={draft.liquidType} onChange={(event) => patchDraft(draft.id, { liquidType: event.target.value })} className={inputClass} />)}
-            {field("액상 맛", <input value={draft.liquidFlavor} onChange={(event) => patchDraft(draft.id, { liquidFlavor: event.target.value })} className={inputClass} />)}
+            {isLiquidCategory && field("액상 종류", <input value={draft.liquidType} onChange={(event) => patchDraft(draft.id, { liquidType: event.target.value })} className={inputClass} />)}
+            {isLiquidCategory && field("액상 맛", <input value={draft.liquidFlavor} onChange={(event) => patchDraft(draft.id, { liquidFlavor: event.target.value })} className={inputClass} />)}
             {field("비고", <input value={draft.note} onChange={(event) => patchDraft(draft.id, { note: event.target.value })} className={inputClass} />, "sm:col-span-2")}
           </div>
         </section>;

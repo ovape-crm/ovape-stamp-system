@@ -17,23 +17,35 @@ export type ProductSearchItem = {
 };
 
 export const getProductSearchItems = async (): Promise<ProductSearchItem[]> => {
-  const [itemsResult, locationsResult] = await Promise.all([
-    supabase
+  const getAllItems = async () => {
+    const items: ProductSearchItem[] = [];
+    const pageSize = 1000;
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase
       .from("items")
       .select(
         "id, category_id, item_code, item_name, selling_price, liquid_type, liquid_flavor, note, is_use, item_categories(name)",
       )
-      .order("item_name"),
+      .order("item_name")
+      .order("id")
+      .range(from, from + pageSize - 1);
+      if (error) throw error;
+      items.push(...(data as unknown as ProductSearchItem[] ?? []));
+      if ((data ?? []).length < pageSize) break;
+    }
+    return items;
+  };
+  const [items, locationsResult] = await Promise.all([
+    getAllItems(),
     supabase
       .from("liqud_stand_cells")
       .select(
         "item_name, secondary_item_name, column_index, liqud_stand_sections(name)",
       ),
   ]);
-  if (itemsResult.error) throw itemsResult.error;
   const locationsByItemName = new Map<string, string[]>();
   const quantityByItemId = await getInventoryQuantitiesByItemId(
-    (itemsResult.data ?? []).map((item) => ({
+    items.map((item) => ({
       id: item.id,
       item_name: item.item_name,
     })),
@@ -54,7 +66,7 @@ export const getProductSearchItems = async (): Promise<ProductSearchItem[]> => {
     }
   }
 
-  return (itemsResult.data ?? []).map((item) => ({
+  return items.map((item) => ({
     ...item,
     item_categories: Array.isArray(item.item_categories)
       ? (item.item_categories[0] ?? null)

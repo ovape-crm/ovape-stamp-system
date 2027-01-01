@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useId,
   useRef,
   useState,
   Children,
@@ -35,6 +36,7 @@ interface DropdownContextType {
   controlledValue?: string | number;
   controlledValues?: Array<string | number>;
   multiple: boolean;
+  listboxId: string;
 }
 
 const DropdownContext = createContext<DropdownContextType | null>(null);
@@ -45,6 +47,7 @@ interface DropdownProviderProps {
   controlledValue?: string | number;
   controlledValues?: Array<string | number>;
   multiple?: boolean;
+  searchable?: boolean;
 }
 
 const DropdownProvider = ({
@@ -53,8 +56,10 @@ const DropdownProvider = ({
   controlledValue,
   controlledValues,
   multiple = false,
+  searchable = false,
 }: DropdownProviderProps) => {
   const [isOpen, setIsOpen] = useState(false);
+  const listboxId = useId();
   const [selectedOption, setSelectedOption] = useState<DropdownOption | null>(
     null
   );
@@ -84,9 +89,9 @@ const DropdownProvider = ({
       closeDropdown();
     } else {
       setIsOpen(true);
-      setFocusedIndex(0);
+      setFocusedIndex(searchable ? null : 0);
     }
-  }, [isOpen, closeDropdown, disabled]);
+  }, [isOpen, closeDropdown, disabled, searchable]);
 
   const handleSelect = useCallback(
     (option: DropdownOption) => {
@@ -178,6 +183,7 @@ const DropdownProvider = ({
       controlledValue,
       controlledValues,
       multiple,
+      listboxId,
     }),
     [
       isOpen,
@@ -191,6 +197,7 @@ const DropdownProvider = ({
       controlledValue,
       controlledValues,
       multiple,
+      listboxId,
     ]
   );
 
@@ -306,14 +313,16 @@ const DropdownContent = ({
   neutral = false,
   maxHeightClass = "max-h-[300px]",
   flush = false,
+  emptyLabel,
 }: {
   children: React.ReactNode;
   compact?: boolean;
   neutral?: boolean;
   maxHeightClass?: string;
   flush?: boolean;
+  emptyLabel?: string;
 }) => {
-  const { isOpen, setItemCount, triggerRef, contentRef, multiple } = useDropdown();
+  const { isOpen, setItemCount, triggerRef, contentRef, multiple, listboxId } = useDropdown();
   const [position, setPosition] = useState<{
     top: number;
     left: number;
@@ -387,18 +396,73 @@ const DropdownContent = ({
         width: `${position.width}px`,
       }}
       role="listbox"
+      id={listboxId}
       aria-multiselectable={multiple || undefined}
     >
       <div
         className={`${flush ? "py-0" : compact ? "py-0.5" : "py-1"} ${maxHeightClass} overflow-y-auto overscroll-contain`}
       >
         {itemsWithIndex}
+        {itemsWithIndex?.length === 0 && emptyLabel && (
+          <p className="px-4 py-2 text-sm text-gray-500" role="status">{emptyLabel}</p>
+        )}
       </div>
     </div>
   );
 
   if (typeof window === 'undefined') return null;
   return createPortal(content, document.body);
+};
+
+const DropdownSearchTrigger = ({
+  displayValue,
+  searchValue,
+  onSearchChange,
+  label,
+}: {
+  displayValue: string;
+  searchValue: string;
+  onSearchChange: (value: string) => void;
+  label: string;
+}) => {
+  const { isOpen, toggleDropdown, triggerRef, setFocusedIndex, disabled, listboxId } = useDropdown();
+  const open = () => {
+    if (!isOpen && !disabled) {
+      onSearchChange('');
+      toggleDropdown();
+    }
+  };
+  return (
+    <div className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        disabled={disabled}
+        aria-label={`${label} 목록 열기`}
+        aria-expanded={isOpen}
+        aria-haspopup="listbox"
+        onClick={() => { if (!isOpen) onSearchChange(''); toggleDropdown(); }}
+        className="flex w-full items-center justify-end rounded-lg border border-brand-200 bg-white/70 px-3 py-1.5 text-xs font-medium text-brand-700 shadow-sm outline-none transition-colors hover:border-brand-300 hover:bg-brand-50 focus:ring-2 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 sm:px-6 sm:py-2 sm:text-base"
+      >
+        <svg className={`h-4 w-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+      </button>
+      <input
+        role="combobox"
+        aria-label={`${label} 검색`}
+        aria-expanded={isOpen}
+        aria-autocomplete="list"
+        aria-controls={listboxId}
+        autoComplete="off"
+        disabled={disabled}
+        value={isOpen ? searchValue : displayValue}
+        placeholder="품목 종류 검색"
+        onFocus={open}
+        onChange={(event) => { if (!isOpen) toggleDropdown(); onSearchChange(event.target.value); }}
+        onKeyDown={(event) => { if (event.key === 'ArrowDown' && isOpen) { event.preventDefault(); setFocusedIndex(0); } }}
+        className="absolute inset-y-0 left-0 w-[calc(100%-3rem)] rounded-l-lg bg-transparent px-3 text-xs font-medium text-brand-700 outline-none placeholder:text-gray-400 disabled:cursor-not-allowed sm:px-6 sm:text-base"
+      />
+    </div>
+  );
 };
 
 const DropdownItem = ({
@@ -532,6 +596,7 @@ const DropdownItem = ({
 };
 
 DropdownProvider.Trigger = DropdownTrigger;
+DropdownProvider.SearchTrigger = DropdownSearchTrigger;
 DropdownProvider.Content = DropdownContent;
 DropdownProvider.Item = DropdownItem;
 
